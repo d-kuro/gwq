@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -165,5 +167,34 @@ func TestPathShadowsRefWarning(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWorktreeHeadCommit(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init", "-q", "-b", "main")
+	run("commit", "-q", "--allow-empty", "-m", "c1")
+	want := run("rev-parse", "--short", "HEAD")
+	run("commit", "-q", "--allow-empty", "-m", "c2")
+	// A tag with the same name as the checked-out branch, pointing elsewhere.
+	// Resolving the branch name would pick the tag; the worktree HEAD must win.
+	run("tag", "feat")
+	run("checkout", "-q", "-b", "feat", "HEAD~1")
+
+	if got := worktreeHeadCommit(dir); got != want {
+		t.Errorf("worktreeHeadCommit() = %q, want %q (worktree HEAD)", got, want)
 	}
 }

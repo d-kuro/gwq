@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/d-kuro/gwq/internal/duration"
+	"github.com/d-kuro/gwq/internal/git"
 	"github.com/d-kuro/gwq/internal/registry"
 	"github.com/spf13/cobra"
 )
@@ -154,7 +155,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		commit, _ := ctx.Git.ShortCommit(branch)
+		commit := worktreeHeadCommit(worktreePath)
 
 		var expiresAt *time.Time
 		if addExpires != "" {
@@ -247,6 +248,18 @@ func handleAddPostCreate(
 	case r.Stay:
 		_ = launchShell(r.Path)
 	}
+}
+
+// worktreeHeadCommit returns the abbreviated SHA checked out in the new
+// worktree, or "" if it cannot be read. It reads HEAD inside the worktree
+// rather than resolving the branch name, because a tag with the same name
+// would take precedence and report a commit the worktree is not on.
+func worktreeHeadCommit(worktreePath string) string {
+	commit, err := git.New(worktreePath).ShortCommit("HEAD")
+	if err != nil {
+		return ""
+	}
+	return commit
 }
 
 // pathShadowsRefWarning returns a warning when the path argument also names
