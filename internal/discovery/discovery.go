@@ -68,9 +68,15 @@ func DiscoverGlobalWorktrees(baseDir string) ([]*GlobalWorktreeEntry, error) {
 			return nil // No .git entry, continue
 		}
 
-		// A .git directory marks a repo boundary; never walk a checkout's contents.
 		if gitInfo.IsDir() {
 			candidates = append(candidates, worktreeCandidate{path: path, isMain: true})
+			// ghq --clean-bare puts linked worktrees beside a bare .git directory.
+			// Avoid a git subprocess for repositories without linked worktrees.
+			if wt, err := os.Stat(filepath.Join(gitPath, "worktrees")); err == nil && wt.IsDir() {
+				if _, ok := bareGitDir(path, gitPath); ok {
+					return nil
+				}
+			}
 			return filepath.SkipDir
 		}
 
@@ -227,7 +233,7 @@ func isSubmoduleGitDir(gitDir string) bool {
 	return strings.Contains(normalized, "/modules/")
 }
 
-// bareGitDir resolves gitDir, read from the .git file in dir, and reports
+// bareGitDir resolves gitDir relative to dir and reports
 // whether it is a bare repository. Linked worktree gitdirs and stale pointers
 // have no object store and are rejected without running git.
 func bareGitDir(dir, gitDir string) (string, bool) {
