@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/d-kuro/gwq/internal/git"
+	"github.com/d-kuro/gwq/internal/registry"
 	"github.com/spf13/viper"
 )
 
@@ -36,6 +37,7 @@ func TestRemove_DeleteBranch(t *testing.T) {
 			if tt.unmerged {
 				mustGit(t, worktreePath, "commit", "--allow-empty", "-m", "unmerged")
 			}
+			registerWorktree(t, worktreePath)
 			t.Chdir(repo)
 			if tt.fromWorktree {
 				t.Chdir(worktreePath)
@@ -48,6 +50,9 @@ func TestRemove_DeleteBranch(t *testing.T) {
 			}
 			if _, err := os.Stat(worktreePath); !os.IsNotExist(err) {
 				t.Errorf("worktree still exists (stat error = %v)", err)
+			}
+			if _, ok := openRegistry(t).Get(worktreePath); ok {
+				t.Error("registry still lists the removed worktree")
 			}
 			_, err = git.New(repo).RunCommand("show-ref", "--verify", "refs/heads/feature")
 			if gotBranch := err == nil; gotBranch != tt.wantBranch {
@@ -94,7 +99,10 @@ func TestRemove_ReportsFailedRemoval(t *testing.T) {
 // path inside the default basedir.
 func setupRemoveRepo(t *testing.T) (repo, worktreePath string) {
 	t.Helper()
-	home := t.TempDir()
+	home, err := filepath.EvalSymlinks(t.TempDir()) // git reports resolved paths
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -108,6 +116,22 @@ func setupRemoveRepo(t *testing.T) (repo, worktreePath string) {
 	mustGit(t, repo, "commit", "--allow-empty", "-m", "initial")
 	mustGit(t, repo, "remote", "add", "origin", "https://github.com/user/repo.git")
 	return repo, filepath.Join(home, "worktrees", "feature")
+}
+
+func openRegistry(t *testing.T) *registry.Registry {
+	t.Helper()
+	reg, err := registry.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+func registerWorktree(t *testing.T, path string) {
+	t.Helper()
+	if err := openRegistry(t).Register(&registry.WorktreeEntry{Path: path}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func mustGit(t *testing.T, dir string, args ...string) {

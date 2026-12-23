@@ -13,6 +13,7 @@ import (
 // Git provides Git command operations.
 type Git struct {
 	workDir string
+	gitDir  string // passed as --git-dir when set
 }
 
 // New creates a new Git instance.
@@ -44,28 +45,16 @@ func (g *Git) RunWithContext(ctx context.Context, args ...string) (string, error
 
 // run executes a git command.
 func (g *Git) run(args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
-	if g.workDir != "" {
-		cmd.Dir = g.workDir
-	}
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), stderr.String())
-	}
-
-	return stdout.String(), nil
+	return g.runWithContext(context.Background(), args...)
 }
 
 // runWithContext executes a git command with context support.
 func (g *Git) runWithContext(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
-	if g.workDir != "" {
-		cmd.Dir = g.workDir
+	if g.gitDir != "" {
+		cmd.Args = append([]string{"git", "--git-dir=" + g.gitDir}, args...)
 	}
+	cmd.Dir = g.workDir
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

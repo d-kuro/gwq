@@ -659,6 +659,25 @@ func TestGetMainRepositoryPath(t *testing.T) {
 	}
 }
 
+func TestMainRepository_OutlivesRemovedWorktree(t *testing.T) {
+	bare := newBareRepository(t, NewTestRepository(t), filepath.Join(t.TempDir(), "repository.git"))
+	worktreePath := bare.CreateWorktreeWithNewBranch(t, filepath.Join(t.TempDir(), "feature"))
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "safe.bareRepository")
+	t.Setenv("GIT_CONFIG_VALUE_0", "explicit")
+
+	g, err := New(worktreePath).MainRepository()
+	if err != nil {
+		t.Fatalf("MainRepository() error = %v", err)
+	}
+	if err := g.RemoveWorktree(worktreePath, false); err != nil {
+		t.Fatalf("RemoveWorktree() error = %v", err)
+	}
+	if err := g.DeleteBranch("feature", false); err != nil {
+		t.Errorf("DeleteBranch() after removing the worktree error = %v", err)
+	}
+}
+
 func TestListWorktrees_IsMain(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -18,7 +18,6 @@ import (
 
 // GlobalWorktreeEntry represents a discovered worktree.
 type GlobalWorktreeEntry struct {
-	RepositoryURL  string              // Full repository URL
 	RepositoryInfo *url.RepositoryInfo // Parsed repository information
 	Branch         string
 	Path           string
@@ -183,7 +182,6 @@ func extractWorktreeInfo(worktreePath string) (*GlobalWorktreeEntry, error) {
 	}
 
 	return &GlobalWorktreeEntry{
-		RepositoryURL:  repoURL,
 		RepositoryInfo: repoInfo,
 		Branch:         branch,
 		Path:           worktreePath,
