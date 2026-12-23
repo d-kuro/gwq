@@ -337,3 +337,17 @@ func TestAdvancedCommandExecutorInterface(t *testing.T) {
 		t.Errorf("Expected output to contain 'test', got %v", output)
 	}
 }
+
+func TestStandardExecutor_ExecuteInDirWithOutput_InheritedGitDir(t *testing.T) {
+	t.Setenv("GIT_DIR", "/caller/.git")
+
+	output, err := NewStandardExecutor().ExecuteInDirWithOutput(
+		context.Background(), t.TempDir(), "sh", "-c", `echo "GIT_DIR=$GIT_DIR"`)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "GIT_DIR=\n"; output != want {
+		t.Errorf("output = %q, want %q", output, want)
+	}
+}
