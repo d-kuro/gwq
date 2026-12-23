@@ -12,36 +12,54 @@ import (
 )
 
 func TestRemove_DeleteBranch(t *testing.T) {
+	const (
+		fromRepo     = "repo"
+		fromWorktree = "worktrees/feature"
+		fromLink     = "link" // symlink to a subdirectory of the repository
+		fromOutside  = "."
+	)
+
 	tests := []struct {
-		name         string
-		args         []string
-		fromWorktree bool // run inside the worktree that is removed
-		unmerged     bool
-		wantErr      bool
-		wantBranch   bool
+		name       string
+		args       []string
+		from       string
+		sameTag    bool
+		unmerged   bool
+		wantErr    bool
+		wantBranch bool
 	}{
-		{name: "local", args: []string{"-b"}},
-		{name: "local inside the worktree", args: []string{"-b"}, fromWorktree: true},
-		{name: "global", args: []string{"-g", "-b"}},
-		{name: "global inside the worktree", args: []string{"-g", "-b"}, fromWorktree: true},
-		{name: "local unmerged", args: []string{"-b"}, unmerged: true, wantErr: true, wantBranch: true},
-		{name: "global unmerged", args: []string{"-g", "-b"}, unmerged: true, wantErr: true, wantBranch: true},
-		{name: "global unmerged forced", args: []string{"-g", "-b", "--force-delete-branch"}, unmerged: true},
-		{name: "global without -b", args: []string{"-g"}, wantBranch: true},
+		{name: "local", args: []string{"-b"}, from: fromRepo},
+		{name: "local inside the worktree", args: []string{"-b"}, from: fromWorktree},
+		{name: "local through a symlink", args: []string{"-b"}, from: fromLink},
+		{name: "local unmerged", args: []string{"-b"}, from: fromRepo, unmerged: true, wantErr: true, wantBranch: true},
+		{name: "global", args: []string{"-g", "-b"}, from: fromOutside},
+		{name: "global inside the worktree", args: []string{"-g", "-b"}, from: fromWorktree},
+		{name: "global with a tag of the same name", args: []string{"-g", "-b"}, from: fromOutside, sameTag: true},
+		{name: "global unmerged", args: []string{"-g", "-b"}, from: fromOutside, unmerged: true, wantErr: true, wantBranch: true},
+		{name: "global unmerged forced", args: []string{"-g", "-b", "--force-delete-branch"}, from: fromOutside, unmerged: true},
+		{name: "global without -b", args: []string{"-g"}, from: fromOutside, wantBranch: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, worktreePath := setupRemoveRepo(t)
+			home := filepath.Dir(repo)
+			subDir := filepath.Join(repo, "sub")
+			if err := os.Mkdir(subDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(subDir, filepath.Join(home, fromLink)); err != nil {
+				t.Fatal(err)
+			}
 			mustGit(t, repo, "worktree", "add", "-b", "feature", worktreePath)
+			if tt.sameTag {
+				mustGit(t, repo, "tag", "feature")
+			}
 			if tt.unmerged {
 				mustGit(t, worktreePath, "commit", "--allow-empty", "-m", "unmerged")
 			}
 			registerWorktree(t, worktreePath)
-			t.Chdir(repo)
-			if tt.fromWorktree {
-				t.Chdir(worktreePath)
-			}
+			t.Chdir(filepath.Join(home, tt.from))
 
 			err := executeRemove(t, append(tt.args, "feature")...)
 

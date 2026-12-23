@@ -90,7 +90,12 @@ func (g *Git) getCommonDir() (string, error) {
 	commonDir := strings.TrimSpace(output)
 
 	if !filepath.IsAbs(commonDir) {
-		commonDir = filepath.Join(g.workDir, commonDir)
+		// git resolves symlinks before it prints a path like "../.git".
+		workDir, err := filepath.EvalSymlinks(g.workDir)
+		if err != nil {
+			return "", fmt.Errorf("failed to resolve working directory: %w", err)
+		}
+		commonDir = filepath.Join(workDir, commonDir)
 	}
 
 	return filepath.Clean(commonDir), nil
