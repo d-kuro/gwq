@@ -244,7 +244,10 @@ func TestDiscoverGlobalWorktrees_DoesNotDescendIntoMainRepo(t *testing.T) {
 	baseDir := t.TempDir()
 
 	repoDir := filepath.Join(baseDir, "repo")
-	initRepoAt(t, repoDir, "https://github.com/user/repo.git")
+	repo := initRepoAt(t, repoDir, "https://github.com/user/repo.git")
+	if err := repo.run("worktree", "add", "-b", "feature", filepath.Join(repoDir, "feature")); err != nil {
+		t.Fatalf("Failed to create nested worktree: %v", err)
+	}
 
 	// SkipDir on the main repo means nothing inside it (submodules, nested
 	// repos, etc.) is ever visited. Verify only the main worktree is found.
@@ -325,17 +328,26 @@ func TestDiscoverGlobalWorktrees_PreservesWalkOrder(t *testing.T) {
 }
 
 func TestDiscoverGlobalWorktrees_DescendsIntoBareLayoutRoot(t *testing.T) {
+	for _, gitDir := range []string{".bare", ".git"} {
+		t.Run(gitDir, func(t *testing.T) {
+			testBareLayout(t, gitDir)
+		})
+	}
+}
+
+func testBareLayout(t *testing.T, gitDir string) {
+	t.Helper()
 	baseDir := t.TempDir()
 	src := initRepoAt(t, filepath.Join(t.TempDir(), "src"), "https://github.com/user/repo.git")
 
-	// ".bare" layout: <root>/.bare is a bare repository, <root>/.git points
-	// at it, and the linked worktrees live directly under <root>.
 	root := filepath.Join(baseDir, "repo")
-	if err := src.run("clone", "--bare", src.Path, filepath.Join(root, ".bare")); err != nil {
+	if err := src.run("clone", "--bare", src.Path, filepath.Join(root, gitDir)); err != nil {
 		t.Fatalf("Failed to clone bare repository: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: ./.bare\n"), 0644); err != nil {
-		t.Fatalf("Failed to write .git file: %v", err)
+	if gitDir == ".bare" {
+		if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: ./.bare\n"), 0644); err != nil {
+			t.Fatalf("Failed to write .git file: %v", err)
+		}
 	}
 	layout := &TestRepository{Path: root}
 	if err := layout.run("remote", "set-url", "origin", "https://github.com/user/repo.git"); err != nil {
