@@ -1,15 +1,12 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"os"
-	"strings"
 
 	"github.com/d-kuro/gwq/internal/discovery"
-	"github.com/d-kuro/gwq/internal/finder"
 	"github.com/d-kuro/gwq/internal/git"
 	"github.com/d-kuro/gwq/internal/registry"
-	"github.com/d-kuro/gwq/internal/worktree"
 	"github.com/d-kuro/gwq/pkg/models"
 	"github.com/spf13/cobra"
 )
@@ -79,6 +76,9 @@ func init() {
 
 func runRemove(cmd *cobra.Command, args []string) error {
 	return ExecuteWithArgs(false, func(ctx *CommandContext, cmd *cobra.Command, args []string) error {
+		// The usage text would push failed removals off the screen.
+		cmd.SilenceUsage = true
+
 		// Try to get git context, but don't fail if we're not in a git repo
 		gitCtx, gitErr := NewGitCommandContext()
 		if gitErr == nil {
@@ -117,14 +117,7 @@ func removeLocalWorktree(ctx *CommandContext, args []string) error {
 			return err
 		}
 
-		// Filter out main worktrees
-		var nonMainMatches []models.Worktree
-		for _, wt := range matches {
-			if !wt.IsMain {
-				nonMainMatches = append(nonMainMatches, wt)
-			}
-		}
-
+		nonMainMatches := filterNonMainWorktrees(matches)
 		if len(nonMainMatches) == 0 {
 			return fmt.Errorf("no worktree found matching pattern: %s", args[0])
 		} else if len(nonMainMatches) == 1 {
@@ -145,42 +138,21 @@ func removeLocalWorktree(ctx *CommandContext, args []string) error {
 		toRemove = selected
 	}
 
-	if removeDryRun {
-		fmt.Println("Would remove the following worktrees:")
-		for _, wt := range toRemove {
-			fmt.Printf("  %s (%s)\n", wt.Branch, wt.Path)
-			if deleteBranch {
-				fmt.Printf("    - Would delete branch: %s\n", wt.Branch)
-			}
-		}
-		return nil
+	repo, err := ctx.Git.MainRepository()
+	if err != nil {
+		return err
 	}
 
+	targets := make([]removeTarget, 0, len(toRemove))
 	for _, wt := range toRemove {
-		if deleteBranch {
-			if err := ctx.WorktreeManager.RemoveWithBranch(wt.Path, wt.Branch, removeForce, deleteBranch, forceDeleteBranch); err != nil {
-				ctx.Printer.PrintError(fmt.Errorf("failed to remove %s: %v", wt.Branch, err))
-				continue
-			}
-			ctx.Printer.PrintSuccess(fmt.Sprintf("Removed worktree: %s", wt.Branch))
-			if wt.Branch != "" {
-				ctx.Printer.PrintSuccess(fmt.Sprintf("Deleted branch: %s", wt.Branch))
-			}
-		} else {
-			if err := ctx.WorktreeManager.Remove(wt.Path, removeForce); err != nil {
-				ctx.Printer.PrintError(fmt.Errorf("failed to remove %s: %v", wt.Branch, err))
-				continue
-			}
-			ctx.Printer.PrintSuccess(fmt.Sprintf("Removed worktree: %s", wt.Branch))
-		}
-
-		// Clean up registry entry after successful removal
-		if reg, err := registry.New(); err == nil {
-			_ = reg.Unregister(wt.Path)
-		}
+		targets = append(targets, removeTarget{
+			repo:   repo,
+			path:   wt.Path,
+			branch: wt.Branch,
+			label:  wt.Branch,
+		})
 	}
-
-	return nil
+	return removeTargets(ctx, targets)
 }
 
 func filterNonMainWorktrees(worktrees []models.Worktree) []models.Worktree {
@@ -215,167 +187,99 @@ func removeGlobalWorktree(ctx *CommandContext, args []string) error {
 		return fmt.Errorf("no removable worktrees found")
 	}
 
-	var toRemove []*discovery.GlobalWorktreeEntry
-
+	candidates := nonMainEntries
 	if len(args) > 0 {
-		// Pattern matching
-		pattern := strings.ToLower(args[0])
-		var matches []*discovery.GlobalWorktreeEntry
-
-		for _, entry := range nonMainEntries {
-			branchLower := strings.ToLower(entry.Branch)
-			var repoName string
-			if entry.RepositoryInfo != nil {
-				repoName = strings.ToLower(entry.RepositoryInfo.Repository)
-			}
-
-			// Match against branch name, path, repo name, or repo:branch pattern
-			if strings.Contains(branchLower, pattern) ||
-				strings.Contains(strings.ToLower(entry.Path), pattern) ||
-				strings.Contains(repoName, pattern) ||
-				strings.Contains(repoName+":"+branchLower, pattern) {
-				matches = append(matches, entry)
-			}
-		}
-
-		if len(matches) == 0 {
+		candidates = discovery.FilterGlobalWorktrees(nonMainEntries, args[0])
+		if len(candidates) == 0 {
 			return fmt.Errorf("no worktree matches pattern: %s", args[0])
-		} else if len(matches) == 1 {
-			toRemove = matches
-		} else {
-			// Multiple matches - use fuzzy finder
-			worktrees := discovery.ConvertToWorktreeModels(matches, true)
-
-			// Create a temporary git instance for finder
-			g, _ := git.NewFromCwd()
-			if g == nil {
-				g = &git.Git{}
-			}
-
-			f := finder.NewWithUI(g, &ctx.Config.Finder, &ctx.Config.UI)
-			selected, err := f.SelectMultipleWorktrees(worktrees)
-			if err != nil {
-				return fmt.Errorf("worktree selection cancelled")
-			}
-
-			// Map selected worktrees back to entries
-			selectedPaths := make(map[string]bool)
-			for _, wt := range selected {
-				selectedPaths[wt.Path] = true
-			}
-
-			for _, entry := range matches {
-				if selectedPaths[entry.Path] {
-					toRemove = append(toRemove, entry)
-				}
-			}
 		}
-	} else {
-		// No pattern - show all in fuzzy finder
-		worktrees := discovery.ConvertToWorktreeModels(nonMainEntries, true)
+	}
 
-		// Use global finder for selection
-		f := ctx.GetGlobalFinder()
-		selected, err := f.SelectMultipleWorktrees(worktrees)
+	toRemove := candidates
+	if len(args) == 0 || len(candidates) > 1 {
+		worktrees := discovery.ConvertToWorktreeModels(candidates, true)
+		selected, err := ctx.GetGlobalFinder().SelectMultipleWorktrees(worktrees)
 		if err != nil {
 			return fmt.Errorf("worktree selection cancelled")
 		}
 
-		// Map selected worktrees back to entries
 		selectedPaths := make(map[string]bool)
 		for _, wt := range selected {
 			selectedPaths[wt.Path] = true
 		}
 
-		for _, entry := range nonMainEntries {
+		toRemove = nil
+		for _, entry := range candidates {
 			if selectedPaths[entry.Path] {
 				toRemove = append(toRemove, entry)
 			}
 		}
 	}
 
+	targets := make([]removeTarget, 0, len(toRemove))
+	for _, entry := range toRemove {
+		repo, err := git.New(entry.Path).MainRepository()
+		if err != nil {
+			return fmt.Errorf("failed to find the repository of %s: %w", entry.Path, err)
+		}
+		targets = append(targets, removeTarget{
+			repo:   repo,
+			path:   entry.Path,
+			branch: entry.Branch,
+			label:  fmt.Sprintf("%s:%s", entry.RepositoryInfo.Repository, entry.Branch),
+		})
+	}
+	return removeTargets(ctx, targets)
+}
+
+// removeTarget is a worktree selected for removal.
+type removeTarget struct {
+	repo   *git.Git // main repository, which outlives the worktree
+	path   string
+	branch string
+	label  string
+}
+
+// branchToDelete returns the branch to delete with the worktree, or "" for none.
+func (t removeTarget) branchToDelete() string {
+	detached := t.branch == "HEAD"
+	if !deleteBranch || detached {
+		return ""
+	}
+	return t.branch
+}
+
+// removeTargets removes every target and returns the failures joined.
+func removeTargets(ctx *CommandContext, targets []removeTarget) error {
 	if removeDryRun {
 		fmt.Println("Would remove the following worktrees:")
-		for _, entry := range toRemove {
-			repoName := "unknown"
-			if entry.RepositoryInfo != nil {
-				repoName = entry.RepositoryInfo.Repository
-			}
-			fmt.Printf("  %s:%s (%s)\n", repoName, entry.Branch, entry.Path)
-			if deleteBranch {
-				fmt.Printf("    - Would delete branch: %s\n", entry.Branch)
+		for _, t := range targets {
+			fmt.Printf("  %s (%s)\n", t.label, t.path)
+			if branch := t.branchToDelete(); branch != "" {
+				fmt.Printf("    - Would delete branch: %s\n", branch)
 			}
 		}
 		return nil
 	}
 
-	// Remove each worktree by changing to its repository directory
-	for _, entry := range toRemove {
-		// Change to the repository directory to run git commands
-		originalDir, err := os.Getwd()
-		if err != nil {
-			ctx.Printer.PrintError(fmt.Errorf("failed to get current directory: %v", err))
+	var errs []error
+	for _, t := range targets {
+		if err := t.repo.RemoveWorktree(t.path, removeForce); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", t.label, err))
 			continue
 		}
-
-		// Change to repository directory (need to find git repository root from URL)
-		repoPath := entry.RepositoryURL
-		if entry.RepositoryInfo != nil {
-			// Try to find repository in common locations
-			g := git.New(entry.Path)
-			if repoRootPath, err := g.GetRepositoryPath(); err == nil {
-				repoPath = repoRootPath
-			}
-		}
-
-		if err := os.Chdir(repoPath); err != nil {
-			ctx.Printer.PrintError(fmt.Errorf("failed to change to repository %s: %v", repoPath, err))
-			continue
-		}
-
-		// Create git instance for the repository
-		g := git.New(repoPath)
-		wm := worktree.New(g, ctx.Config)
-
-		if deleteBranch {
-			if err := wm.RemoveWithBranch(entry.Path, entry.Branch, removeForce, deleteBranch, forceDeleteBranch); err != nil {
-				repoName := "unknown"
-				if entry.RepositoryInfo != nil {
-					repoName = entry.RepositoryInfo.Repository
-				}
-				ctx.Printer.PrintError(fmt.Errorf("failed to remove %s:%s: %v", repoName, entry.Branch, err))
-				_ = os.Chdir(originalDir)
-				continue
-			}
-		} else {
-			if err := wm.Remove(entry.Path, removeForce); err != nil {
-				repoName := "unknown"
-				if entry.RepositoryInfo != nil {
-					repoName = entry.RepositoryInfo.Repository
-				}
-				ctx.Printer.PrintError(fmt.Errorf("failed to remove %s:%s: %v", repoName, entry.Branch, err))
-				_ = os.Chdir(originalDir)
-				continue
-			}
-		}
-
-		repoName := "unknown"
-		if entry.RepositoryInfo != nil {
-			repoName = entry.RepositoryInfo.Repository
-		}
-		ctx.Printer.PrintSuccess(fmt.Sprintf("Removed worktree: %s:%s", repoName, entry.Branch))
-		if deleteBranch && entry.Branch != "" {
-			ctx.Printer.PrintSuccess(fmt.Sprintf("Deleted branch: %s", entry.Branch))
-		}
-
-		// Clean up registry entry after successful removal
+		ctx.Printer.PrintSuccess(fmt.Sprintf("Removed worktree: %s", t.label))
 		if reg, err := registry.New(); err == nil {
-			_ = reg.Unregister(entry.Path)
+			_ = reg.Unregister(t.path)
 		}
 
-		// Change back to original directory
-		_ = os.Chdir(originalDir)
+		if branch := t.branchToDelete(); branch != "" {
+			if err := t.repo.DeleteBranch(branch, forceDeleteBranch); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", t.label, err))
+				continue
+			}
+			ctx.Printer.PrintSuccess(fmt.Sprintf("Deleted branch: %s", branch))
+		}
 	}
-
-	return nil
+	return errors.Join(errs...)
 }

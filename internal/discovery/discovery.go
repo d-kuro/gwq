@@ -18,7 +18,6 @@ import (
 
 // GlobalWorktreeEntry represents a discovered worktree.
 type GlobalWorktreeEntry struct {
-	RepositoryURL  string              // Full repository URL
 	RepositoryInfo *url.RepositoryInfo // Parsed repository information
 	Branch         string
 	Path           string
@@ -183,7 +182,6 @@ func extractWorktreeInfo(worktreePath string) (*GlobalWorktreeEntry, error) {
 	}
 
 	return &GlobalWorktreeEntry{
-		RepositoryURL:  repoURL,
 		RepositoryInfo: repoInfo,
 		Branch:         branch,
 		Path:           worktreePath,
@@ -191,23 +189,16 @@ func extractWorktreeInfo(worktreePath string) (*GlobalWorktreeEntry, error) {
 	}, nil
 }
 
-// getCurrentBranch gets the current branch name for a worktree.
+// getCurrentBranch returns the exact name of the branch checked out in a
+// worktree, or "HEAD" when it is detached.
 func getCurrentBranch(worktreePath string) (string, error) {
-	g := git.New(worktreePath)
-
-	// Use git rev-parse to get the current branch
-	output, err := g.RunCommand("rev-parse", "--abbrev-ref", "HEAD")
+	// --abbrev-ref would return "heads/<name>" when a tag has the same name.
+	output, err := git.New(worktreePath).RunCommand("rev-parse", "--symbolic-full-name", "HEAD")
 	if err != nil {
 		return "", err
 	}
 
-	branch := strings.TrimSpace(output)
-	if branch == "HEAD" {
-		// Detached HEAD state, try to get a more meaningful name
-		return "HEAD", nil
-	}
-
-	return branch, nil
+	return strings.TrimPrefix(strings.TrimSuffix(output, "\n"), "refs/heads/"), nil
 }
 
 // getCurrentCommitHash gets the current commit hash for a worktree.

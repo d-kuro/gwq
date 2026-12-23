@@ -19,16 +19,22 @@ func (g *Git) GetRepositoryName() (string, error) {
 	return filepath.Base(rootDir), nil
 }
 
-// GetRepositoryPath returns the root path of the git repository.
-func (g *Git) GetRepositoryPath() (string, error) {
-	return g.getRootDir()
-}
-
 // GetMainRepositoryPath returns the root path of the main repository.
-// Unlike GetRepositoryPath, this always returns the main repo root even when
-// called from inside a worktree.
+// It returns the main repo root even when called from inside a worktree.
 func (g *Git) GetMainRepositoryPath() (string, error) {
 	return g.getMainRepoRoot()
+}
+
+// MainRepository returns a Git bound to the git directory that all worktrees
+// share, so it keeps working after the worktree g runs in is removed.
+func (g *Git) MainRepository() (*Git, error) {
+	commonDir, err := g.getCommonDir()
+	if err != nil {
+		return nil, err
+	}
+	// safe.bareRepository=explicit rejects a bare repository found from the
+	// working directory, so name the git directory as well.
+	return &Git{workDir: commonDir, gitDir: commonDir}, nil
 }
 
 // GetRepositoryURL returns the remote origin URL of the repository.
@@ -42,12 +48,8 @@ func (g *Git) GetRepositoryURL() (string, error) {
 
 // GetRecentCommits returns recent commits for a specific path.
 func (g *Git) GetRecentCommits(path string, limit int) ([]models.CommitInfo, error) {
-	oldWorkDir := g.workDir
-	g.workDir = path
-	defer func() { g.workDir = oldWorkDir }()
-
 	args := []string{"log", fmt.Sprintf("-%d", limit), "--pretty=format:%H|%s|%an|%ai"}
-	output, err := g.run(args...)
+	output, err := New(path).run(args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get recent commits: %w", err)
 	}
@@ -78,9 +80,9 @@ func (g *Git) GetRecentCommits(path string, limit int) ([]models.CommitInfo, err
 	return commits, nil
 }
 
-// getMainRepoRoot returns the main repository root directory using git-common-dir.
-// This works correctly from both the main repo and worktrees.
-func (g *Git) getMainRepoRoot() (string, error) {
+// getCommonDir returns the absolute path of the git directory that all
+// worktrees of the repository share.
+func (g *Git) getCommonDir() (string, error) {
 	output, err := g.run("rev-parse", "--git-common-dir")
 	if err != nil {
 		return "", fmt.Errorf("failed to get git common dir: %w", err)
@@ -88,10 +90,24 @@ func (g *Git) getMainRepoRoot() (string, error) {
 	commonDir := strings.TrimSpace(output)
 
 	if !filepath.IsAbs(commonDir) {
-		commonDir = filepath.Join(g.workDir, commonDir)
+		// git resolves symlinks before it prints a path like "../.git".
+		workDir, err := filepath.EvalSymlinks(g.workDir)
+		if err != nil {
+			return "", fmt.Errorf("failed to resolve working directory: %w", err)
+		}
+		commonDir = filepath.Join(workDir, commonDir)
 	}
 
-	commonDir = filepath.Clean(commonDir)
+	return filepath.Clean(commonDir), nil
+}
+
+// getMainRepoRoot returns the main repository root directory using git-common-dir.
+// This works correctly from both the main repo and worktrees.
+func (g *Git) getMainRepoRoot() (string, error) {
+	commonDir, err := g.getCommonDir()
+	if err != nil {
+		return "", err
+	}
 
 	// The root is the parent of the common directory when the parent's .git
 	// entry leads to it: a normal repository, a bare repository cloned into

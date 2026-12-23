@@ -18,10 +18,8 @@ type mockGit struct {
 	repoURL           string
 	repoURLError      error
 	addError          error
-	removeError       error
 	listError         error
 	pruneError        error
-	deleteBranchError error
 	recentCommits     []models.CommitInfo
 	mainRepoPathError error
 }
@@ -41,20 +39,6 @@ func (m *mockGit) AddWorktree(path, branch string, createBranch bool) error {
 		Path:   path,
 		Branch: branch,
 	})
-	return nil
-}
-
-func (m *mockGit) RemoveWorktree(path string, force bool) error {
-	if m.removeError != nil {
-		return m.removeError
-	}
-	var updated []models.Worktree
-	for _, wt := range m.worktrees {
-		if wt.Path != path {
-			updated = append(updated, wt)
-		}
-	}
-	m.worktrees = updated
 	return nil
 }
 
@@ -81,13 +65,6 @@ func (m *mockGit) GetRepositoryURL() (string, error) {
 		return m.repoURL, nil
 	}
 	return "https://github.com/test-user/test-repo.git", nil
-}
-
-func (m *mockGit) DeleteBranch(branch string, force bool) error {
-	if m.deleteBranchError != nil {
-		return m.deleteBranchError
-	}
-	return nil
 }
 
 func (m *mockGit) GetMainRepositoryPath() (string, error) {
@@ -180,32 +157,6 @@ func TestManagerAdd(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestManagerRemove(t *testing.T) {
-	mockG := &mockGit{
-		worktrees: []models.Worktree{
-			{Path: "/path/to/worktree1", Branch: "feature1"},
-			{Path: "/path/to/worktree2", Branch: "feature2"},
-		},
-	}
-
-	m := New(mockG, &models.Config{})
-
-	// Remove worktree
-	err := m.Remove("/path/to/worktree1", false)
-	if err != nil {
-		t.Fatalf("Remove() error = %v", err)
-	}
-
-	// Verify worktree was removed
-	if len(mockG.worktrees) != 1 {
-		t.Errorf("Expected 1 worktree after removal, got %d", len(mockG.worktrees))
-	}
-
-	if mockG.worktrees[0].Path != "/path/to/worktree2" {
-		t.Errorf("Wrong worktree remained: %s", mockG.worktrees[0].Path)
 	}
 }
 

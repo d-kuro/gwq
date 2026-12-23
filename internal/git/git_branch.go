@@ -82,11 +82,7 @@ func (g *Git) DeleteBranch(branch string, force bool) error {
 
 // getCurrentBranch returns the current branch name for a specific worktree.
 func (g *Git) getCurrentBranch(worktreePath string) string {
-	oldWorkDir := g.workDir
-	g.workDir = worktreePath
-	defer func() { g.workDir = oldWorkDir }()
-
-	output, err := g.run("rev-parse", "--abbrev-ref", "HEAD")
+	output, err := New(worktreePath).run("rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return ""
 	}

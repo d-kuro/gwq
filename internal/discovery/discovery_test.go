@@ -417,6 +417,23 @@ func TestDiscoverGlobalWorktrees_DoesNotDescendIntoOtherGitFilePointers(t *testi
 	}
 }
 
+func TestGetCurrentBranch_ExactName(t *testing.T) {
+	repo := NewTestRepository(t)
+	const nbsp = "\u00a0" // valid in a branch name, but unicode.IsSpace
+
+	for _, branch := range []string{"feature/x", "trailing" + nbsp, "tagged"} {
+		if err := repo.run("checkout", "-b", branch); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.run("update-ref", "refs/tags/tagged", "HEAD"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := getCurrentBranch(repo.Path); err != nil || got != branch {
+			t.Errorf("getCurrentBranch() = %q, %v, want %q", got, err, branch)
+		}
+	}
+}
+
 func TestGetCurrentBranch_InvalidPath(t *testing.T) {
 	_, err := getCurrentBranch("/nonexistent/path")
 	if err == nil {
