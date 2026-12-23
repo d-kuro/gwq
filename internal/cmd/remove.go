@@ -3,10 +3,8 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/d-kuro/gwq/internal/discovery"
-	"github.com/d-kuro/gwq/internal/finder"
 	"github.com/d-kuro/gwq/internal/git"
 	"github.com/d-kuro/gwq/internal/registry"
 	"github.com/d-kuro/gwq/pkg/models"
@@ -119,14 +117,7 @@ func removeLocalWorktree(ctx *CommandContext, args []string) error {
 			return err
 		}
 
-		// Filter out main worktrees
-		var nonMainMatches []models.Worktree
-		for _, wt := range matches {
-			if !wt.IsMain {
-				nonMainMatches = append(nonMainMatches, wt)
-			}
-		}
-
+		nonMainMatches := filterNonMainWorktrees(matches)
 		if len(nonMainMatches) == 0 {
 			return fmt.Errorf("no worktree found matching pattern: %s", args[0])
 		} else if len(nonMainMatches) == 1 {
@@ -196,79 +187,29 @@ func removeGlobalWorktree(ctx *CommandContext, args []string) error {
 		return fmt.Errorf("no removable worktrees found")
 	}
 
-	var toRemove []*discovery.GlobalWorktreeEntry
-
+	candidates := nonMainEntries
 	if len(args) > 0 {
-		// Pattern matching
-		pattern := strings.ToLower(args[0])
-		var matches []*discovery.GlobalWorktreeEntry
-
-		for _, entry := range nonMainEntries {
-			branchLower := strings.ToLower(entry.Branch)
-			var repoName string
-			if entry.RepositoryInfo != nil {
-				repoName = strings.ToLower(entry.RepositoryInfo.Repository)
-			}
-
-			// Match against branch name, path, repo name, or repo:branch pattern
-			if strings.Contains(branchLower, pattern) ||
-				strings.Contains(strings.ToLower(entry.Path), pattern) ||
-				strings.Contains(repoName, pattern) ||
-				strings.Contains(repoName+":"+branchLower, pattern) {
-				matches = append(matches, entry)
-			}
-		}
-
-		if len(matches) == 0 {
+		candidates = discovery.FilterGlobalWorktrees(nonMainEntries, args[0])
+		if len(candidates) == 0 {
 			return fmt.Errorf("no worktree matches pattern: %s", args[0])
-		} else if len(matches) == 1 {
-			toRemove = matches
-		} else {
-			// Multiple matches - use fuzzy finder
-			worktrees := discovery.ConvertToWorktreeModels(matches, true)
-
-			// Create a temporary git instance for finder
-			g, _ := git.NewFromCwd()
-			if g == nil {
-				g = &git.Git{}
-			}
-
-			f := finder.NewWithUI(g, &ctx.Config.Finder, &ctx.Config.UI)
-			selected, err := f.SelectMultipleWorktrees(worktrees)
-			if err != nil {
-				return fmt.Errorf("worktree selection cancelled")
-			}
-
-			// Map selected worktrees back to entries
-			selectedPaths := make(map[string]bool)
-			for _, wt := range selected {
-				selectedPaths[wt.Path] = true
-			}
-
-			for _, entry := range matches {
-				if selectedPaths[entry.Path] {
-					toRemove = append(toRemove, entry)
-				}
-			}
 		}
-	} else {
-		// No pattern - show all in fuzzy finder
-		worktrees := discovery.ConvertToWorktreeModels(nonMainEntries, true)
+	}
 
-		// Use global finder for selection
-		f := ctx.GetGlobalFinder()
-		selected, err := f.SelectMultipleWorktrees(worktrees)
+	toRemove := candidates
+	if len(args) == 0 || len(candidates) > 1 {
+		worktrees := discovery.ConvertToWorktreeModels(candidates, true)
+		selected, err := ctx.GetGlobalFinder().SelectMultipleWorktrees(worktrees)
 		if err != nil {
 			return fmt.Errorf("worktree selection cancelled")
 		}
 
-		// Map selected worktrees back to entries
 		selectedPaths := make(map[string]bool)
 		for _, wt := range selected {
 			selectedPaths[wt.Path] = true
 		}
 
-		for _, entry := range nonMainEntries {
+		toRemove = nil
+		for _, entry := range candidates {
 			if selectedPaths[entry.Path] {
 				toRemove = append(toRemove, entry)
 			}
