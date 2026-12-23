@@ -18,8 +18,9 @@ func TestRemoveGlobal_InheritedGitDir(t *testing.T) {
 	t.Chdir(outsideBaseDir)
 	t.Setenv("GIT_DIR", filepath.Join(repo, ".git", "worktrees", "current"))
 
-	if err := executeRemove(t, "-g", "current"); err == nil {
-		t.Error("remove -g current error = nil, want no match")
+	err := executeRemove(t, "-g", "current")
+	if err == nil || !strings.Contains(err.Error(), "no worktree matches pattern") {
+		t.Errorf("remove -g current error = %v, want no match", err)
 	}
 
 	if _, err := os.Stat(feature); err != nil {
@@ -37,14 +38,15 @@ func TestExec_InheritedGitDir(t *testing.T) {
 
 	out := t.TempDir()
 	shell := filepath.Join(out, "shell")
-	script := "#!/bin/sh\ngit symbolic-ref --short HEAD > " + filepath.Join(out, "from-shell") + "\n"
+	t.Setenv("OUT", out)
+	script := "#!/bin/sh\ngit symbolic-ref --short HEAD > \"$OUT/from-shell\"\n"
 	if err := os.WriteFile(shell, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SHELL", shell)
 
 	err := executeRoot(t, "exec", "--stay", "feature", "--",
-		"sh", "-c", "git symbolic-ref --short HEAD > "+filepath.Join(out, "from-command"))
+		"sh", "-c", `git symbolic-ref --short HEAD > "$OUT/from-command"`)
 	if err != nil {
 		t.Fatalf("exec error = %v", err)
 	}

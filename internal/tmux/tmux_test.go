@@ -13,7 +13,8 @@ func TestNewSession_InheritedGitDir(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
 	fakeTmux := filepath.Join(dir, "tmux")
-	script := "#!/bin/sh\necho \"GIT_DIR=$GIT_DIR\" > " + out + "\n"
+	t.Setenv("OUT", out)
+	script := "#!/bin/sh\necho \"${GIT_DIR-unset}\" > \"$OUT\"\n"
 	if err := os.WriteFile(fakeTmux, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +29,7 @@ func TestNewSession_InheritedGitDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "GIT_DIR=\n"; string(got) != want {
-		t.Errorf("tmux environment has %q, want %q", got, want)
+	if want := "unset\n"; string(got) != want {
+		t.Errorf("GIT_DIR = %q, want %q", got, want)
 	}
 }
