@@ -1,0 +1,135 @@
+package cmd
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/d-kuro/gwq/internal/git"
+	"github.com/spf13/viper"
+)
+
+func TestRemove_DeleteBranch(t *testing.T) {
+	tests := []struct {
+		name         string
+		args         []string
+		fromWorktree bool // run inside the worktree that is removed
+		unmerged     bool
+		wantErr      bool
+		wantBranch   bool
+	}{
+		{name: "local", args: []string{"-b"}},
+		{name: "local inside the worktree", args: []string{"-b"}, fromWorktree: true},
+		{name: "global", args: []string{"-g", "-b"}},
+		{name: "global inside the worktree", args: []string{"-g", "-b"}, fromWorktree: true},
+		{name: "local unmerged", args: []string{"-b"}, unmerged: true, wantErr: true, wantBranch: true},
+		{name: "global unmerged", args: []string{"-g", "-b"}, unmerged: true, wantErr: true, wantBranch: true},
+		{name: "global unmerged forced", args: []string{"-g", "-b", "--force-delete-branch"}, unmerged: true},
+		{name: "global without -b", args: []string{"-g"}, wantBranch: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, worktreePath := setupRemoveRepo(t)
+			mustGit(t, repo, "worktree", "add", "-b", "feature", worktreePath)
+			if tt.unmerged {
+				mustGit(t, worktreePath, "commit", "--allow-empty", "-m", "unmerged")
+			}
+			t.Chdir(repo)
+			if tt.fromWorktree {
+				t.Chdir(worktreePath)
+			}
+
+			err := executeRemove(t, append(tt.args, "feature")...)
+
+			if (err != nil) != tt.wantErr {
+				t.Errorf("remove error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if _, err := os.Stat(worktreePath); !os.IsNotExist(err) {
+				t.Errorf("worktree still exists (stat error = %v)", err)
+			}
+			_, err = git.New(repo).RunCommand("show-ref", "--verify", "refs/heads/feature")
+			if gotBranch := err == nil; gotBranch != tt.wantBranch {
+				t.Errorf("branch exists = %v, want %v", gotBranch, tt.wantBranch)
+			}
+		})
+	}
+}
+
+func TestRemove_DeleteBranchDetachedHead(t *testing.T) {
+	for _, args := range [][]string{{"-b", "feature"}, {"-g", "-b", "feature"}} {
+		repo, worktreePath := setupRemoveRepo(t)
+		mustGit(t, repo, "worktree", "add", "--detach", worktreePath)
+		t.Chdir(repo)
+
+		if err := executeRemove(t, args...); err != nil {
+			t.Errorf("remove %v error = %v, want nil: a detached worktree has no branch to delete", args, err)
+		}
+		if _, err := os.Stat(worktreePath); !os.IsNotExist(err) {
+			t.Errorf("remove %v left the worktree (stat error = %v)", args, err)
+		}
+	}
+}
+
+func TestRemove_ReportsFailedRemoval(t *testing.T) {
+	for _, args := range [][]string{{"feature"}, {"-g", "feature"}} {
+		repo, worktreePath := setupRemoveRepo(t)
+		mustGit(t, repo, "worktree", "add", "-b", "feature", worktreePath)
+		if err := os.WriteFile(filepath.Join(worktreePath, "untracked"), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(repo)
+
+		if err := executeRemove(t, args...); err == nil {
+			t.Errorf("remove %v error = nil, want an error for a dirty worktree", args)
+		}
+		if _, err := os.Stat(worktreePath); err != nil {
+			t.Errorf("remove %v deleted a dirty worktree: %v", args, err)
+		}
+	}
+}
+
+// setupRemoveRepo creates a repository and returns it with a free worktree
+// path inside the default basedir.
+func setupRemoveRepo(t *testing.T) (repo, worktreePath string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	for _, role := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+role+"_NAME", "Test User")
+		t.Setenv("GIT_"+role+"_EMAIL", "test@example.com")
+	}
+
+	repo = filepath.Join(home, "repo")
+	mustGit(t, home, "init", "-b", "main", repo)
+	mustGit(t, repo, "commit", "--allow-empty", "-m", "initial")
+	mustGit(t, repo, "remote", "add", "origin", "https://github.com/user/repo.git")
+	return repo, filepath.Join(home, "worktrees", "feature")
+}
+
+func mustGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if _, err := git.New(dir).RunCommand(args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// executeRemove runs `gwq remove` with args through the root command.
+func executeRemove(t *testing.T, args ...string) error {
+	t.Helper()
+	viper.Reset()
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SetArgs(append([]string{"remove"}, args...))
+	defer func() {
+		viper.Reset()
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+		rootCmd.SetArgs(nil)
+		removeGlobal, deleteBranch, forceDeleteBranch = false, false, false
+	}()
+	return rootCmd.Execute()
+}
