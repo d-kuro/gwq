@@ -36,14 +36,15 @@ func (g *Git) ListWorktrees() ([]models.Worktree, error) {
 					// git may refuse to open a bare repository by its path
 					// alone (safe.bareRepository=explicit).
 					if repo, err := g.MainRepository(); err == nil {
-						branch = repo.getCurrentBranch()
+						head, _ := repo.run("rev-parse", "--abbrev-ref", "HEAD")
+						branch = strings.TrimSpace(head)
 					}
 				}
 				i = j
 			}
 
 			if branch == "" {
-				branch = New(path).getCurrentBranch()
+				branch = g.getCurrentBranch(path)
 			}
 
 			info, err := os.Stat(path)

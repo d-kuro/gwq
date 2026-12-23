@@ -80,9 +80,9 @@ func (g *Git) DeleteBranch(branch string, force bool) error {
 	return nil
 }
 
-// getCurrentBranch returns the name of the branch that is checked out.
-func (g *Git) getCurrentBranch() string {
-	output, err := g.run("rev-parse", "--abbrev-ref", "HEAD")
+// getCurrentBranch returns the current branch name for a specific worktree.
+func (g *Git) getCurrentBranch(worktreePath string) string {
+	output, err := New(worktreePath).run("rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return ""
 	}

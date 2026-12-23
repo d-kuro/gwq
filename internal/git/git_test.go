@@ -486,7 +486,7 @@ func TestGetCurrentBranch(t *testing.T) {
 	g := New(repo.Path)
 
 	// Test on main branch
-	branch := g.getCurrentBranch()
+	branch := g.getCurrentBranch(repo.Path)
 	if branch != "main" && branch != "master" {
 		t.Errorf("getCurrentBranch() = %s, want main or master", branch)
 	}
@@ -494,7 +494,7 @@ func TestGetCurrentBranch(t *testing.T) {
 	// Create and checkout a new branch
 	repo.CreateBranch(t, "test-branch")
 
-	branch = g.getCurrentBranch()
+	branch = g.getCurrentBranch(repo.Path)
 	if branch != "test-branch" {
 		t.Errorf("getCurrentBranch() after checkout = %s, want test-branch", branch)
 	}
