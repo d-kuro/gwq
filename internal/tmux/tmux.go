@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/d-kuro/gwq/internal/git"
 )
 
 // TmuxInterface defines the contract for tmux operations
@@ -156,7 +158,7 @@ func (t *TmuxCommand) KillSession(sessionName string) error {
 
 func (t *TmuxCommand) AttachSession(sessionName string) error {
 	args := []string{"attach-session", "-t", sessionName}
-	cmd := exec.Command(t.command, args...)
+	cmd := t.newCommand(context.Background(), args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -169,8 +171,16 @@ func (t *TmuxCommand) HasSession(sessionName string) bool {
 	return err == nil
 }
 
+// newCommand prepares a tmux command. A tmux server keeps the environment of
+// the command that starts it and hands it to every later session.
+func (t *TmuxCommand) newCommand(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, t.command, args...)
+	git.DropInheritedRepo(cmd)
+	return cmd
+}
+
 func (t *TmuxCommand) runCommand(args ...string) error {
-	cmd := exec.Command(t.command, args...)
+	cmd := t.newCommand(context.Background(), args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
@@ -182,7 +192,7 @@ func (t *TmuxCommand) runCommand(args ...string) error {
 }
 
 func (t *TmuxCommand) runCommandOutput(args ...string) (string, error) {
-	cmd := exec.Command(t.command, args...)
+	cmd := t.newCommand(context.Background(), args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -195,7 +205,7 @@ func (t *TmuxCommand) runCommandOutput(args ...string) (string, error) {
 }
 
 func (t *TmuxCommand) RunCommandContext(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, t.command, args...)
+	cmd := t.newCommand(ctx, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 

@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/d-kuro/gwq/internal/git"
 )
 
 const (
@@ -69,6 +71,7 @@ func LaunchShell(dir string) error {
 	env := os.Environ()
 	env = updateEnvVar(env, EnvShellDepth, strconv.Itoa(newDepth))
 	shellCmd.Env = env
+	git.DropInheritedRepo(shellCmd)
 
 	shellCmd.Stdin = os.Stdin
 	shellCmd.Stdout = os.Stdout

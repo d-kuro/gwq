@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+
+	"github.com/d-kuro/gwq/internal/git"
 )
 
 // StandardExecutor implements CommandExecutor using os/exec
@@ -47,6 +49,7 @@ func (e *StandardExecutor) ExecuteInDir(ctx context.Context, dir, name string, a
 func (e *StandardExecutor) ExecuteInDirWithOutput(ctx context.Context, dir, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	git.DropInheritedRepo(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

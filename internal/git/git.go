@@ -12,24 +12,27 @@ import (
 
 // Git provides Git command operations.
 type Git struct {
-	workDir string
-	gitDir  string // passed as --git-dir when set
+	workDir       string
+	gitDir        string // passed as --git-dir when set
+	inheritedRepo bool   // obey GIT_DIR and the other repository variables
 }
 
-// New creates a new Git instance.
+// New creates a new Git instance for the repository that contains workDir.
 func New(workDir string) *Git {
 	return &Git{
 		workDir: workDir,
 	}
 }
 
-// NewFromCwd creates a new Git instance using the current working directory.
+// NewFromCwd creates a new Git instance for the repository that git itself
+// would use here: the one GIT_DIR names, or else the one that contains the
+// current working directory.
 func NewFromCwd() (*Git, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get current directory: %w", err)
 	}
-	return New(cwd), nil
+	return &Git{workDir: cwd, inheritedRepo: true}, nil
 }
 
 // RunCommand executes a git command with the provided arguments and returns the output.
@@ -55,6 +58,9 @@ func (g *Git) runWithContext(ctx context.Context, args ...string) (string, error
 		cmd.Args = append([]string{"git", "--git-dir=" + g.gitDir}, args...)
 	}
 	cmd.Dir = g.workDir
+	if !g.inheritedRepo {
+		DropInheritedRepo(cmd)
+	}
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
