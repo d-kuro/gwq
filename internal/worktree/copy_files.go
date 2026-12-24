@@ -17,10 +17,18 @@ import (
 // A pattern that matches a directory copies it recursively. Git metadata, and dstRoot itself when it lies within
 // srcRoot, are never copied. Symlinked files are copied as regular files; symlinked directories are followed only
 // when a pattern names them literally. Each file is copied at most once.
+// Nothing is written outside dstRoot, even when the branch checked out there has symlinks that lead out of it.
 // The returned errors cover failed copies and skipped symlinks; copying continues for all files.
 func CopyFilesWithGlob(fs filesystem.FileSystemInterface, srcRoot, dstRoot string, patterns []string) []error {
+	dst, err := os.OpenRoot(dstRoot)
+	if err != nil {
+		return []error{fmt.Errorf("open destination: %w", err)}
+	}
+	defer func() { _ = dst.Close() }()
+
 	c := &fileCopier{
 		fs:      fs,
+		dst:     dst,
 		srcRoot: srcRoot,
 		dstRoot: dstRoot,
 		dstDirs: map[string]bool{},
@@ -45,6 +53,7 @@ func CopyFilesWithGlob(fs filesystem.FileSystemInterface, srcRoot, dstRoot strin
 // paths are slash-separated and relative to srcRoot and dstRoot.
 type fileCopier struct {
 	fs        filesystem.FileSystemInterface
+	dst       *os.Root // dstRoot, for writes that must not leave it
 	srcRoot   string
 	dstRoot   string
 	dstInfo   os.FileInfo      // dstRoot, which may lie within srcRoot, e.g. basedir = "./worktrees"
@@ -89,25 +98,40 @@ func (c *fileCopier) copyEntry(relPath string, d os.DirEntry) {
 	}
 	c.copied[relPath] = true
 
-	dstPath := filepath.Join(c.dstRoot, relPath)
-	if d.IsDir() {
-		c.copyDirectory(relPath, srcPath, dstPath)
+	// Both paths can resolve to the same file, e.g. through a symlink checked
+	// out in both worktrees. Writing to it would empty the source.
+	if c.isShared(relPath) {
 		return
 	}
-	if err := copySingleFile(c.fs, srcPath, dstPath); err != nil {
+	if d.IsDir() {
+		c.copyDirectory(relPath, srcPath)
+		return
+	}
+	if err := c.copySingleFile(relPath, srcPath); err != nil {
 		c.errs = append(c.errs, err)
 	}
 }
 
+// isShared reports whether relPath is the same file or directory in srcRoot
+// and dstRoot.
+func (c *fileCopier) isShared(relPath string) bool {
+	srcInfo, err := c.fs.Stat(filepath.Join(c.srcRoot, relPath))
+	if err != nil {
+		return false
+	}
+	dstInfo, err := c.fs.Stat(filepath.Join(c.dstRoot, relPath))
+	return err == nil && os.SameFile(srcInfo, dstInfo)
+}
+
 // copyDirectory recursively copies a directory and its contents.
-func (c *fileCopier) copyDirectory(relPath, srcPath, dstPath string) {
+func (c *fileCopier) copyDirectory(relPath, srcPath string) {
 	entries, err := c.fs.ReadDir(srcPath)
 	if err != nil {
 		c.errs = append(c.errs, fmt.Errorf("read directory %q: %w", srcPath, err))
 		return
 	}
-	if err := c.fs.MkdirAll(dstPath, 0755); err != nil {
-		c.errs = append(c.errs, fmt.Errorf("create directory for %q: %w", dstPath, err))
+	if err := c.dst.MkdirAll(relPath, 0755); err != nil {
+		c.errs = append(c.errs, fmt.Errorf("create directory for %q: %w", srcPath, err))
 		return
 	}
 	for _, entry := range entries {
@@ -146,13 +170,13 @@ func (c *fileCopier) inDestination(relPath string, isDir bool) bool {
 	return false
 }
 
-// copySingleFile copies the file at srcPath to dstPath, creating parent directories as needed.
-func copySingleFile(fs filesystem.FileSystemInterface, srcPath, dstPath string) (retErr error) {
-	if err := fs.MkdirAll(filepath.Dir(dstPath), 0755); err != nil {
-		return fmt.Errorf("create directory for %q: %w", dstPath, err)
+// copySingleFile copies the file at srcPath to relPath, creating parent directories as needed.
+func (c *fileCopier) copySingleFile(relPath, srcPath string) (retErr error) {
+	if err := c.dst.MkdirAll(path.Dir(relPath), 0755); err != nil {
+		return fmt.Errorf("create directory for %q: %w", srcPath, err)
 	}
 
-	srcFile, err := fs.Open(srcPath)
+	srcFile, err := c.fs.Open(srcPath)
 	if err != nil {
 		return fmt.Errorf("open source file %q: %w", srcPath, err)
 	}
@@ -162,28 +186,22 @@ func copySingleFile(fs filesystem.FileSystemInterface, srcPath, dstPath string) 
 		}
 	}()
 
-	// Creating dstPath truncates it. When it resolves to the source file, e.g.
-	// through a symlink checked out in both worktrees, that would empty it.
 	srcInfo, err := srcFile.Stat()
 	if err != nil {
 		return fmt.Errorf("stat source file %q: %w", srcPath, err)
 	}
-	if dstInfo, err := fs.Stat(dstPath); err == nil && os.SameFile(srcInfo, dstInfo) {
-		return nil
-	}
-
-	dstFile, err := fs.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, srcInfo.Mode().Perm())
+	dstFile, err := c.dst.OpenFile(relPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, srcInfo.Mode().Perm())
 	if err != nil {
-		return fmt.Errorf("create destination file %q: %w", dstPath, err)
+		return fmt.Errorf("copy %q: %w", srcPath, err)
 	}
 	defer func() {
 		if closeErr := dstFile.Close(); closeErr != nil && retErr == nil {
-			retErr = fmt.Errorf("close destination file %q: %w", dstPath, closeErr)
+			retErr = fmt.Errorf("copy %q: %w", srcPath, closeErr)
 		}
 	}()
 
 	if _, err := io.Copy(dstFile, srcFile); err != nil {
-		return fmt.Errorf("copy %q to %q: %w", srcPath, dstPath, err)
+		return fmt.Errorf("copy %q: %w", srcPath, err)
 	}
 
 	return nil

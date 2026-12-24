@@ -525,6 +525,9 @@ func TestManagerAdd_ConfigurableSetupIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Add() error = %v", err)
 	}
+	if err := os.Mkdir(path, 0755); err != nil { // mockGit does not create it
+		t.Fatal(err)
+	}
 	m.SetUp("feature/test", path)
 
 	copied := filepath.Join(worktreeDir, "wt1", "copyme.txt")
@@ -571,6 +574,9 @@ func TestManagerAdd_SetupFromWorktreeContext(t *testing.T) {
 	path, err := m.Add("feature/wt-test", filepath.Join(worktreeDir, "wt1"), false)
 	if err != nil {
 		t.Fatalf("Add() error = %v", err)
+	}
+	if err := os.Mkdir(path, 0755); err != nil { // mockGit does not create it
+		t.Fatal(err)
 	}
 	m.SetUp("feature/wt-test", path)
 
