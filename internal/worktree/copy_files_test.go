@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -211,6 +212,12 @@ func TestCopyFilesWithGlob_SkipsSameFile(t *testing.T) {
 			linkTarget: ".",
 			pattern:    "config/*.env",
 		},
+		{
+			name:       "symlinked directory in both worktrees",
+			link:       "config",
+			linkTarget: ".",
+			pattern:    "config",
+		},
 	}
 
 	for _, tt := range tests {
@@ -244,37 +251,108 @@ func TestCopyFilesWithGlob_SkipsSameFile(t *testing.T) {
 	}
 }
 
-// countingFS counts how often each destination file is opened for writing.
-type countingFS struct {
-	filesystem.FileSystemInterface
-	writes map[string]int
+// A branch can track symlinks, so the new worktree may contain links that lead
+// out of it.
+func TestCopyFilesWithGlob_StaysInDestination(t *testing.T) {
+	tests := []struct {
+		name       string
+		link       string // in the destination
+		linkTarget string // relative to the directory that holds the destination
+		source     string
+		pattern    string
+	}{
+		{name: "link to a file", link: ".env", linkTarget: "outside/file", source: ".env", pattern: ".env"},
+		{name: "link to a missing file", link: ".env", linkTarget: "outside/new", source: ".env", pattern: ".env"},
+		{name: "link to a directory", link: "config", linkTarget: "outside", source: "config/new", pattern: "config/*"},
+		{name: "link to a directory, recursive", link: "config", linkTarget: "outside", source: "config/new", pattern: "config"},
+	}
+
+	for _, tt := range tests {
+		for _, absolute := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, absolute=%v", tt.name, absolute), func(t *testing.T) {
+				srcDir, parent := t.TempDir(), t.TempDir()
+				dstDir := filepath.Join(parent, "worktree")
+				outside := filepath.Join(parent, "outside")
+				writeTestFile(t, filepath.Join(srcDir, tt.source), "copied")
+				writeTestFile(t, filepath.Join(outside, "file"), "original")
+				if err := os.Mkdir(dstDir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				target := filepath.Join("..", tt.linkTarget)
+				if absolute {
+					target = filepath.Join(parent, tt.linkTarget)
+				}
+				if err := os.Symlink(target, filepath.Join(dstDir, tt.link)); err != nil {
+					t.Fatal(err)
+				}
+
+				errs := CopyFilesWithGlob(filesystem.NewStandardFileSystem(), srcDir, dstDir, []string{tt.pattern})
+
+				if len(errs) != 1 {
+					t.Errorf("errors = %v, want one", errs)
+				}
+				if got, _ := os.ReadFile(filepath.Join(outside, "file")); string(got) != "original" {
+					t.Errorf("file outside the destination = %q, want %q", got, "original")
+				}
+				if _, err := os.Lstat(filepath.Join(outside, "new")); !os.IsNotExist(err) {
+					t.Errorf("a file was created outside the destination (stat error = %v)", err)
+				}
+			})
+		}
+	}
 }
 
-func (c *countingFS) OpenFile(name string, flag int, perm os.FileMode) (filesystem.File, error) {
-	if flag&os.O_CREATE != 0 {
-		c.writes[name]++
+func TestCopyFilesWithGlob_FollowsLinkInsideDestination(t *testing.T) {
+	srcDir, dstDir := t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(srcDir, ".env"), "copied")
+	if err := os.Symlink("real.env", filepath.Join(dstDir, ".env")); err != nil {
+		t.Fatal(err)
 	}
-	return c.FileSystemInterface.OpenFile(name, flag, perm)
+
+	errs := CopyFilesWithGlob(filesystem.NewStandardFileSystem(), srcDir, dstDir, []string{".env"})
+
+	if len(errs) != 0 {
+		t.Errorf("errors = %v, want none", errs)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dstDir, "real.env")); string(got) != "copied" {
+		t.Errorf("real.env = %q, want %q", got, "copied")
+	}
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// countingFS counts how often each source file is opened.
+type countingFS struct {
+	filesystem.FileSystemInterface
+	opens map[string]int
+}
+
+func (c *countingFS) Open(name string) (filesystem.File, error) {
+	c.opens[name]++
+	return c.FileSystemInterface.Open(name)
 }
 
 func TestCopyFilesWithGlob_CopiesEachFileOnce(t *testing.T) {
 	srcDir := t.TempDir()
 	dstDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(srcDir, "config", "a", "b"), 0755); err != nil {
-		t.Fatalf("failed to create directories: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(srcDir, "config", "a", "b", "x.json"), []byte("{}"), 0644); err != nil {
-		t.Fatalf("failed to write file: %v", err)
-	}
+	src := filepath.Join(srcDir, "config", "a", "b", "x.json")
+	writeTestFile(t, src, "{}")
 
-	fs := &countingFS{FileSystemInterface: filesystem.NewStandardFileSystem(), writes: map[string]int{}}
+	fs := &countingFS{FileSystemInterface: filesystem.NewStandardFileSystem(), opens: map[string]int{}}
 	errs := CopyFilesWithGlob(fs, srcDir, dstDir, []string{"config/**", "config"})
 	if len(errs) != 0 {
 		t.Errorf("expected no errors, got %v", errs)
 	}
-	dst := filepath.Join(dstDir, "config", "a", "b", "x.json")
-	if fs.writes[dst] != 1 {
-		t.Errorf("%s written %d times, want 1", dst, fs.writes[dst])
+	if fs.opens[src] != 1 {
+		t.Errorf("%s copied %d times, want 1", src, fs.opens[src])
 	}
 }
 
