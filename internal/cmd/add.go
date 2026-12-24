@@ -69,6 +69,17 @@ func init() {
 
 func runAdd(cmd *cobra.Command, args []string) error {
 	return ExecuteWithArgs(true, func(ctx *CommandContext, cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("base") {
+			switch {
+			case addInteractive:
+				return fmt.Errorf("--base cannot be used with -i")
+			case !addBranch:
+				return fmt.Errorf("--base requires -b")
+			case addBase == "":
+				return fmt.Errorf("--base needs a commit, branch or tag")
+			}
+		}
+
 		var branch string
 		var path string
 
@@ -102,11 +113,8 @@ func runAdd(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		if addBase != "" && !addBranch {
-			return fmt.Errorf("--base requires -b")
-		}
-
-		if path != "" {
+		// Only "-b <branch> <path>" can be a mistaken "-b <branch> <start point>".
+		if path != "" && addBranch && addBase == "" {
 			_, statErr := os.Stat(path)
 			isCommit := func(ref string) bool {
 				_, err := ctx.Git.ShortCommit(ref)
@@ -155,7 +163,9 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		// Setup commands can move HEAD, so read the start commit first.
 		commit := worktreeHeadCommit(worktreePath)
+		ctx.WorktreeManager.SetUp(branch, worktreePath)
 
 		var expiresAt *time.Time
 		if addExpires != "" {

@@ -80,19 +80,14 @@ func (g *Git) DeleteBranch(branch string, force bool) error {
 	return nil
 }
 
-// getCurrentBranch returns the current branch name for a specific worktree.
-func (g *Git) getCurrentBranch(worktreePath string) string {
-	output, err := New(worktreePath).run("rev-parse", "--abbrev-ref", "HEAD")
+// CurrentBranch returns the branch that is checked out, "HEAD" when detached,
+// or "" when it cannot be read.
+func (g *Git) CurrentBranch() string {
+	output, err := g.run("rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(output)
-}
-
-// CurrentBranch returns the branch checked out in the working directory,
-// or "HEAD" when detached.
-func (g *Git) CurrentBranch() string {
-	return g.getCurrentBranch(g.workDir)
 }
 
 // ShortCommit resolves ref to a commit and returns its abbreviated SHA.
