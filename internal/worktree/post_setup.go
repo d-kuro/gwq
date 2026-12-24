@@ -14,15 +14,15 @@ import (
 	"github.com/d-kuro/gwq/pkg/models"
 )
 
-// runPostWorktreeSetup runs file copy and setup commands for the new worktree.
+// SetUp runs file copy and setup commands for the new worktree.
 // branch is used as the raw value for {{.Branch}} in templated setup commands.
-func (m *Manager) runPostWorktreeSetup(branch, worktreePath string) {
-	m.runPostWorktreeSetupWithExecutor(context.Background(), command.NewStandardExecutor(), branch, worktreePath)
+func (m *Manager) SetUp(branch, worktreePath string) {
+	m.setUpWithExecutor(context.Background(), command.NewStandardExecutor(), branch, worktreePath)
 }
 
-// runPostWorktreeSetupWithExecutor is the test seam for runPostWorktreeSetup.
+// setUpWithExecutor is the test seam for SetUp.
 // It returns the SetupResult slice so tests can assert on per-command outcomes.
-func (m *Manager) runPostWorktreeSetupWithExecutor(ctx context.Context, executor Executor, branch, worktreePath string) []SetupResult {
+func (m *Manager) setUpWithExecutor(ctx context.Context, executor Executor, branch, worktreePath string) []SetupResult {
 	if len(m.config.RepositorySettings) == 0 {
 		return nil
 	}

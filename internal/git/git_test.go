@@ -481,22 +481,22 @@ func TestGetRecentCommits(t *testing.T) {
 	}
 }
 
-func TestGetCurrentBranch(t *testing.T) {
+func TestCurrentBranch(t *testing.T) {
 	repo := NewTestRepository(t)
 	g := New(repo.Path)
 
 	// Test on main branch
-	branch := g.getCurrentBranch(repo.Path)
+	branch := g.CurrentBranch()
 	if branch != "main" && branch != "master" {
-		t.Errorf("getCurrentBranch() = %s, want main or master", branch)
+		t.Errorf("CurrentBranch() = %s, want main or master", branch)
 	}
 
 	// Create and checkout a new branch
 	repo.CreateBranch(t, "test-branch")
 
-	branch = g.getCurrentBranch(repo.Path)
+	branch = g.CurrentBranch()
 	if branch != "test-branch" {
-		t.Errorf("getCurrentBranch() after checkout = %s, want test-branch", branch)
+		t.Errorf("CurrentBranch() after checkout = %s, want test-branch", branch)
 	}
 }
 
@@ -793,13 +793,4 @@ func TestShortCommit(t *testing.T) {
 			t.Errorf("ShortCommit(./main) = %q, want error", got)
 		}
 	})
-}
-
-func TestCurrentBranch(t *testing.T) {
-	repo := NewTestRepository(t)
-	g := New(repo.Path)
-
-	if got := g.CurrentBranch(); got != "main" {
-		t.Errorf("CurrentBranch() = %q, want main", got)
-	}
 }

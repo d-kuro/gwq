@@ -40,6 +40,7 @@ func New(g GitInterface, config *models.Config) *Manager {
 }
 
 // Add creates a new worktree and returns the path of the created worktree.
+// Call SetUp to prepare its files.
 func (m *Manager) Add(branch string, customPath string, createBranch bool) (string, error) {
 	path, err := m.preparePath(customPath, branch)
 	if err != nil {
@@ -50,12 +51,11 @@ func (m *Manager) Add(branch string, customPath string, createBranch bool) (stri
 		return "", err
 	}
 
-	m.runPostWorktreeSetup(branch, path)
 	return path, nil
 }
 
 // AddFromBase creates a new worktree with a branch from a specific base branch
-// and returns the path of the created worktree.
+// and returns the path of the created worktree. Call SetUp to prepare its files.
 func (m *Manager) AddFromBase(branch string, baseBranch string, customPath string) (string, error) {
 	path, err := m.preparePath(customPath, branch)
 	if err != nil {
@@ -66,7 +66,6 @@ func (m *Manager) AddFromBase(branch string, baseBranch string, customPath strin
 		return "", err
 	}
 
-	m.runPostWorktreeSetup(branch, path)
 	return path, nil
 }
 

@@ -42,7 +42,7 @@ func TestRemove_DeleteBranch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo, worktreePath := setupRemoveRepo(t)
+			repo, worktreePath := setupRepo(t)
 			home := filepath.Dir(repo)
 			subDir := filepath.Join(repo, "sub")
 			if err := os.Mkdir(subDir, 0755); err != nil {
@@ -82,7 +82,7 @@ func TestRemove_DeleteBranch(t *testing.T) {
 
 func TestRemove_DeleteBranchDetachedHead(t *testing.T) {
 	for _, args := range [][]string{{"-b", "feature"}, {"-g", "-b", "feature"}} {
-		repo, worktreePath := setupRemoveRepo(t)
+		repo, worktreePath := setupRepo(t)
 		mustGit(t, repo, "worktree", "add", "--detach", worktreePath)
 		t.Chdir(repo)
 
@@ -97,7 +97,7 @@ func TestRemove_DeleteBranchDetachedHead(t *testing.T) {
 
 func TestRemove_ReportsFailedRemoval(t *testing.T) {
 	for _, args := range [][]string{{"feature"}, {"-g", "feature"}} {
-		repo, worktreePath := setupRemoveRepo(t)
+		repo, worktreePath := setupRepo(t)
 		mustGit(t, repo, "worktree", "add", "-b", "feature", worktreePath)
 		if err := os.WriteFile(filepath.Join(worktreePath, "untracked"), nil, 0644); err != nil {
 			t.Fatal(err)
@@ -113,9 +113,9 @@ func TestRemove_ReportsFailedRemoval(t *testing.T) {
 	}
 }
 
-// setupRemoveRepo creates a repository and returns it with a free worktree
+// setupRepo creates a repository and returns it with a free worktree
 // path inside the default basedir.
-func setupRemoveRepo(t *testing.T) (repo, worktreePath string) {
+func setupRepo(t *testing.T) (repo, worktreePath string) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir()) // git reports resolved paths
 	if err != nil {
