@@ -18,7 +18,7 @@ jobs:
       # ref: https://text.superbrothers.dev/200510-ensure-go-mod-is-already-tidied-on-ci/
       - name: Ensure go.mod is already tidied
         run: go mod tidy && git diff -s --exit-code go.sum
-      - uses: golangci/golangci-lint-action@v10
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: latest
       - name: Run tests
