@@ -226,32 +226,34 @@ func TestAdd_Base(t *testing.T) {
 }
 
 func TestAdd_FromIsTheStartCommit(t *testing.T) {
-	t.Run("setup command that commits", func(t *testing.T) {
-		repo, _ := setupRepo(t)
-		configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "gwq")
-		if err := os.MkdirAll(configDir, 0755); err != nil {
-			t.Fatal(err)
-		}
-		config := fmt.Sprintf("[[repository_settings]]\nrepository = %q\nsetup_commands = [%q]\n",
-			repo, "git commit --allow-empty -m setup")
-		if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(config), 0644); err != nil {
-			t.Fatal(err)
-		}
-		t.Chdir(repo)
+	for _, args := range [][]string{{"-b", "feature"}, {"-b", "feature", "--base", "main"}} {
+		t.Run("setup command that commits "+strings.Join(args, " "), func(t *testing.T) {
+			repo, _ := setupRepo(t)
+			configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "gwq")
+			if err := os.MkdirAll(configDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			config := fmt.Sprintf("[[repository_settings]]\nrepository = %q\nsetup_commands = [%q]\n",
+				repo, "git commit --allow-empty -m setup")
+			if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(config), 0644); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(repo)
 
-		stdout, _, err := executeAdd(t, "-b", "feature")
+			stdout, _, err := executeAdd(t, args...)
 
-		if err != nil {
-			t.Fatal(err)
-		}
-		start := shortCommit(t, repo, "main")
-		if shortCommit(t, repo, "refs/heads/feature") == start {
-			t.Fatal("the setup command did not run")
-		}
-		if want := "from: main (" + start + ")"; !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want to contain %q", stdout, want)
-		}
-	})
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := shortCommit(t, repo, "main")
+			if got := shortCommit(t, repo, "refs/heads/feature~1"); got != start {
+				t.Errorf("feature~1 is %s, want %s: the setup command must run once", got, start)
+			}
+			if want := "from: main (" + start + ")"; !strings.Contains(stdout, want) {
+				t.Errorf("stdout = %q, want to contain %q", stdout, want)
+			}
+		})
+	}
 
 	t.Run("tag with the name of the branch", func(t *testing.T) {
 		repo, _ := setupRepo(t)
@@ -320,13 +322,17 @@ func TestAdd_PathShadowsRefWarning(t *testing.T) {
 // executeAdd runs `gwq add` with args and returns what it prints.
 func executeAdd(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	t.Setenv(envCdShim, "")
 	origStdout, origStderr := os.Stdout, os.Stderr
 	outFile, errFile := tempFile(t), tempFile(t)
 	os.Stdout, os.Stderr = outFile, errFile
 	defer func() {
 		os.Stdout, os.Stderr = origStdout, origStderr
-		addBranch, addInteractive, addBase = false, false, ""
-		addCmd.Flags().Lookup("base").Changed = false
+		for _, name := range []string{"branch", "interactive", "base"} {
+			flag := addCmd.Flags().Lookup(name)
+			_ = flag.Value.Set(flag.DefValue)
+			flag.Changed = false
+		}
 	}()
 
 	err = executeRoot(t, append([]string{"add"}, args...)...)

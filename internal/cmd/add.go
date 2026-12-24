@@ -218,7 +218,7 @@ type addResult struct {
 	Stay      bool
 	ExpiresAt *time.Time
 	From      string // ref the worktree was created from
-	Commit    string // abbreviated SHA of the worktree's HEAD
+	Commit    string // abbreviated SHA of the start commit
 }
 
 // handleAddPostCreate routes success messages and the worktree path to the
