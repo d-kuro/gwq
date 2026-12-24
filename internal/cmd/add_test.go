@@ -2,11 +2,14 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/d-kuro/gwq/internal/git"
 )
 
 func TestHandleAddPostCreate(t *testing.T) {
@@ -170,31 +173,190 @@ func TestPathShadowsRefWarning(t *testing.T) {
 	}
 }
 
-func TestWorktreeHeadCommit(t *testing.T) {
-	dir := t.TempDir()
-	run := func(args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
+func TestAdd_Base(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		wantErr  string
+		wantHead string // commit of the new worktree
+		wantFrom string
+	}{
+		{name: "without --base", args: []string{"-b", "feature"}, wantHead: "main", wantFrom: "main"},
+		{name: "branch", args: []string{"-b", "feature", "--base", "other"}, wantHead: "other", wantFrom: "other"},
+		{name: "commit", args: []string{"-b", "feature", "--base", "other~1"}, wantHead: "other~1", wantFrom: "other~1"},
+		{name: "unknown ref", args: []string{"-b", "feature", "--base", "missing"}, wantErr: "missing"},
+		{name: "empty", args: []string{"-b", "feature", "--base", ""}, wantErr: "--base needs a commit"},
+		{name: "without -b", args: []string{"feature", "--base", "other"}, wantErr: "--base requires -b"},
+		{name: "with -i", args: []string{"-i", "--base", "other"}, wantErr: "--base cannot be used with -i"},
+		{name: "with -i and -b", args: []string{"-i", "-b", "--base", "other"}, wantErr: "--base cannot be used with -i"},
 	}
-	run("init", "-q", "-b", "main")
-	run("commit", "-q", "--allow-empty", "-m", "c1")
-	want := run("rev-parse", "--short", "HEAD")
-	run("commit", "-q", "--allow-empty", "-m", "c2")
-	// A tag with the same name as the checked-out branch, pointing elsewhere.
-	// Resolving the branch name would pick the tag; the worktree HEAD must win.
-	run("tag", "feat")
-	run("checkout", "-q", "-b", "feat", "HEAD~1")
 
-	if got := worktreeHeadCommit(dir); got != want {
-		t.Errorf("worktreeHeadCommit() = %q, want %q (worktree HEAD)", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, _ := setupRepo(t)
+			mustGit(t, repo, "checkout", "-b", "other")
+			mustGit(t, repo, "commit", "--allow-empty", "-m", "other 1")
+			mustGit(t, repo, "commit", "--allow-empty", "-m", "other 2")
+			mustGit(t, repo, "checkout", "main")
+			t.Chdir(repo)
+
+			stdout, _, err := executeAdd(t, tt.args...)
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("add error = %v, want %q", err, tt.wantErr)
+				}
+				if _, err := git.New(repo).ShortCommit("refs/heads/feature"); err == nil {
+					t.Error("a rejected add left the branch behind")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := shortCommit(t, repo, tt.wantHead)
+			if got := shortCommit(t, repo, "refs/heads/feature"); got != want {
+				t.Errorf("feature is at %s, want %s (%s)", got, want, tt.wantHead)
+			}
+			if line := fmt.Sprintf("  from: %s (%s)\n", tt.wantFrom, want); !strings.Contains(stdout, line) {
+				t.Errorf("stdout = %q, want to contain %q", stdout, line)
+			}
+		})
 	}
+}
+
+func TestAdd_FromIsTheStartCommit(t *testing.T) {
+	t.Run("setup command that commits", func(t *testing.T) {
+		repo, _ := setupRepo(t)
+		configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "gwq")
+		if err := os.MkdirAll(configDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		config := fmt.Sprintf("[[repository_settings]]\nrepository = %q\nsetup_commands = [%q]\n",
+			repo, "git commit --allow-empty -m setup")
+		if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(config), 0644); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(repo)
+
+		stdout, _, err := executeAdd(t, "-b", "feature")
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := shortCommit(t, repo, "main")
+		if shortCommit(t, repo, "refs/heads/feature") == start {
+			t.Fatal("the setup command did not run")
+		}
+		if want := "from: main (" + start + ")"; !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want to contain %q", stdout, want)
+		}
+	})
+
+	t.Run("tag with the name of the branch", func(t *testing.T) {
+		repo, _ := setupRepo(t)
+		mustGit(t, repo, "branch", "feature")
+		mustGit(t, repo, "commit", "--allow-empty", "-m", "second")
+		mustGit(t, repo, "tag", "feature")
+		t.Chdir(repo)
+
+		stdout, _, err := executeAdd(t, "feature")
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "from: feature (" + shortCommit(t, repo, "refs/heads/feature") + ")"; !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want to contain %q", stdout, want)
+		}
+	})
+
+	t.Run("repository named by GIT_DIR", func(t *testing.T) {
+		repo, _ := setupRepo(t)
+		mustGit(t, repo, "checkout", "-b", "develop")
+		t.Chdir(t.TempDir())
+		t.Setenv("GIT_DIR", filepath.Join(repo, ".git"))
+
+		stdout, _, err := executeAdd(t, "-b", "feature")
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "from: develop ("; !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want to contain %q", stdout, want)
+		}
+	})
+}
+
+func TestAdd_PathShadowsRefWarning(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{name: "new branch", args: []string{"-b", "feature", "other"}, want: true},
+		{name: "new branch with --base", args: []string{"-b", "feature", "other", "--base", "main"}},
+		{name: "existing branch", args: []string{"existing", "other"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, _ := setupRepo(t)
+			mustGit(t, repo, "branch", "other")
+			mustGit(t, repo, "branch", "existing")
+			t.Chdir(repo)
+
+			_, stderr, err := executeAdd(t, tt.args...)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(stderr, "is also a git ref"); got != tt.want {
+				t.Errorf("warned = %v, want %v (stderr = %q)", got, tt.want, stderr)
+			}
+		})
+	}
+}
+
+// executeAdd runs `gwq add` with args and returns what it prints.
+func executeAdd(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	origStdout, origStderr := os.Stdout, os.Stderr
+	outFile, errFile := tempFile(t), tempFile(t)
+	os.Stdout, os.Stderr = outFile, errFile
+	defer func() {
+		os.Stdout, os.Stderr = origStdout, origStderr
+		addBranch, addInteractive, addBase = false, false, ""
+		addCmd.Flags().Lookup("base").Changed = false
+	}()
+
+	err = executeRoot(t, append([]string{"add"}, args...)...)
+	return readFile(t, outFile), readFile(t, errFile), err
+}
+
+func tempFile(t *testing.T) *os.File {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+func readFile(t *testing.T, f *os.File) string {
+	t.Helper()
+	content, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
+
+func shortCommit(t *testing.T, repo, ref string) string {
+	t.Helper()
+	commit, err := git.New(repo).ShortCommit(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return commit
 }

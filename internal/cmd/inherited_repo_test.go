@@ -11,7 +11,7 @@ import (
 // These tests start gwq the same way.
 
 func TestRemoveGlobal_InheritedGitDir(t *testing.T) {
-	repo, feature := setupRemoveRepo(t)
+	repo, feature := setupRepo(t)
 	outsideBaseDir := filepath.Join(filepath.Dir(repo), "current")
 	mustGit(t, repo, "worktree", "add", "-b", "current", outsideBaseDir)
 	mustGit(t, repo, "worktree", "add", "-b", "feature", feature)
@@ -29,7 +29,7 @@ func TestRemoveGlobal_InheritedGitDir(t *testing.T) {
 }
 
 func TestExec_InheritedGitDir(t *testing.T) {
-	repo, feature := setupRemoveRepo(t)
+	repo, feature := setupRepo(t)
 	current := filepath.Join(filepath.Dir(feature), "current")
 	mustGit(t, repo, "worktree", "add", "-b", "current", current)
 	mustGit(t, repo, "worktree", "add", "-b", "feature", feature)
@@ -63,7 +63,7 @@ func TestExec_InheritedGitDir(t *testing.T) {
 }
 
 func TestIsWorktreeDirty_InheritedGitDir(t *testing.T) {
-	repo, feature := setupRemoveRepo(t)
+	repo, feature := setupRepo(t)
 	mustGit(t, repo, "worktree", "add", "-b", "feature", feature)
 	if err := os.WriteFile(filepath.Join(feature, "file"), nil, 0644); err != nil {
 		t.Fatal(err)
