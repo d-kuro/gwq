@@ -280,7 +280,7 @@ func executeInWorktree(worktreePath string, commandArgs []string, stay bool) err
 	cmd := exec.Command(commandArgs[0], commandArgs[1:]...)
 
 	cmd.Dir = worktreePath
-	cmd.Env = os.Environ()
+	git.DropInheritedRepo(cmd)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

@@ -162,16 +162,21 @@ func mustGit(t *testing.T, dir string, args ...string) {
 // executeRemove runs `gwq remove` with args through the root command.
 func executeRemove(t *testing.T, args ...string) error {
 	t.Helper()
+	defer func() { removeGlobal, deleteBranch, forceDeleteBranch = false, false, false }()
+	return executeRoot(t, append([]string{"remove"}, args...)...)
+}
+
+func executeRoot(t *testing.T, args ...string) error {
+	t.Helper()
 	viper.Reset()
 	rootCmd.SetOut(io.Discard)
 	rootCmd.SetErr(io.Discard)
-	rootCmd.SetArgs(append([]string{"remove"}, args...))
+	rootCmd.SetArgs(args)
 	defer func() {
 		viper.Reset()
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
 		rootCmd.SetArgs(nil)
-		removeGlobal, deleteBranch, forceDeleteBranch = false, false, false
 	}()
 	return rootCmd.Execute()
 }

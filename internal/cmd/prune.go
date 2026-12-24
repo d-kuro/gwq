@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/d-kuro/gwq/internal/git"
@@ -158,10 +157,9 @@ func runPruneExpired(cmd *cobra.Command, args []string) error {
 
 // isWorktreeDirty checks if a worktree has uncommitted changes.
 func isWorktreeDirty(path string) (bool, error) {
-	cmd := exec.Command("git", "-C", path, "status", "--porcelain")
-	output, err := cmd.Output()
+	output, err := git.New(path).RunCommand("status", "--porcelain")
 	if err != nil {
 		return false, fmt.Errorf("failed to check git status: %w", err)
 	}
-	return strings.TrimSpace(string(output)) != "", nil
+	return strings.TrimSpace(output) != "", nil
 }

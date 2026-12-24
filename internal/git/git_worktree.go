@@ -32,6 +32,13 @@ func (g *Git) ListWorktrees() ([]models.Worktree, error) {
 					branch = strings.TrimPrefix(branch, "refs/heads/")
 				} else if after, ok := strings.CutPrefix(lines[j], "HEAD "); ok {
 					commitHash = after
+				} else if lines[j] == "bare" {
+					// git may refuse to open a bare repository by its path
+					// alone (safe.bareRepository=explicit).
+					if repo, err := g.MainRepository(); err == nil {
+						head, _ := repo.run("rev-parse", "--abbrev-ref", "HEAD")
+						branch = strings.TrimSpace(head)
+					}
 				}
 				i = j
 			}
