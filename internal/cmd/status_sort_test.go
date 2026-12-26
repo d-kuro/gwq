@@ -140,8 +140,9 @@ func TestCountTotalChanges(t *testing.T) {
 				Deleted:   2,
 				Untracked: 4,
 				Staged:    1,
+				Conflicts: 2,
 			},
-			expected: 15,
+			expected: 17,
 		},
 	}
 

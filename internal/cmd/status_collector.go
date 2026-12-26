@@ -191,6 +191,13 @@ func (c *StatusCollector) countFileStates(ctx context.Context, g *git.Git, statu
 
 // processStatusLine processes a single line from git status output
 func (c *StatusCollector) processStatusLine(line string, status *models.GitStatus) {
+	// For unmerged paths, the two columns describe the two sides of the merge.
+	switch line[:2] {
+	case "DD", "AU", "UD", "UA", "DU", "AA", "UU":
+		status.Conflicts++
+		return
+	}
+
 	index := line[0]
 	worktree := line[1]
 
@@ -207,8 +214,6 @@ func (c *StatusCollector) processStatusLine(line string, status *models.GitStatu
 		status.Deleted++
 	case '?':
 		status.Untracked++
-	case 'U':
-		status.Conflicts++
 	}
 }
 
