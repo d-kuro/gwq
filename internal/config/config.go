@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
+	"github.com/d-kuro/gwq/internal/git"
 	"github.com/d-kuro/gwq/internal/utils"
 	"github.com/d-kuro/gwq/pkg/models"
 	"github.com/spf13/viper"
@@ -222,7 +224,13 @@ func Load() (*models.Config, error) {
 
 // expandConfigPaths expands all path fields in the configuration.
 func expandConfigPaths(cfg *models.Config) error {
-	expandedPath, err := utils.ExpandPath(cfg.Worktree.BaseDir)
+	root := sync.OnceValues(relativePathRoot) // runs git, so only for a relative path
+	abs := func(path string) (string, error) {
+		dir, err := root()
+		return filepath.Join(dir, path), err
+	}
+
+	expandedPath, err := utils.ExpandPathFunc(cfg.Worktree.BaseDir, abs)
 	if err != nil {
 		return fmt.Errorf("failed to expand worktree base dir: %w", err)
 	}
@@ -230,10 +238,10 @@ func expandConfigPaths(cfg *models.Config) error {
 
 	for i := range cfg.RepositorySettings {
 		repo := cfg.RepositorySettings[i].Repository
-		// Skip path expansion for glob patterns — ExpandPath would prepend
-		// the CWD to relative globs like "**/owner/repo", breaking matching.
+		// Skip path expansion for glob patterns: it would prepend a directory
+		// to relative globs like "**/owner/repo", breaking matching.
 		if !strings.ContainsAny(repo, "*?[") {
-			expandedPath, err = utils.ExpandPath(repo)
+			expandedPath, err = utils.ExpandPathFunc(repo, abs)
 			if err != nil {
 				return fmt.Errorf("failed to expand repository setting path: %w", err)
 			}
@@ -247,7 +255,7 @@ func expandConfigPaths(cfg *models.Config) error {
 		// BaseDir is a destination path (not compared against git-derived paths),
 		// so symlink resolution is not needed here.
 		if baseDir := cfg.RepositorySettings[i].BaseDir; baseDir != "" {
-			expanded, err := utils.ExpandPath(baseDir)
+			expanded, err := utils.ExpandPathFunc(baseDir, abs)
 			if err != nil {
 				return fmt.Errorf("failed to expand repository basedir: %w", err)
 			}
@@ -255,6 +263,20 @@ func expandConfigPaths(cfg *models.Config) error {
 		}
 	}
 	return nil
+}
+
+// relativePathRoot returns the directory that a relative path in the
+// configuration starts from: the main repository root, so that the path means
+// the same in every worktree, or the current directory outside a repository.
+func relativePathRoot() (string, error) {
+	g, err := git.NewFromCwd()
+	if err != nil {
+		return "", err
+	}
+	if root, err := g.GetMainRepositoryPath(); err == nil {
+		return root, nil
+	}
+	return os.Getwd()
 }
 
 // SetGlobal sets a configuration value and writes to the global config file only.

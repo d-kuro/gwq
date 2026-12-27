@@ -104,20 +104,24 @@ func (g *Git) getCommonDir() (string, error) {
 // getMainRepoRoot returns the main repository root directory using git-common-dir.
 // This works correctly from both the main repo and worktrees.
 func (g *Git) getMainRepoRoot() (string, error) {
-	commonDir, err := g.getCommonDir()
+	repo, err := g.MainRepository()
 	if err != nil {
 		return "", err
 	}
+	commonDir := repo.gitDir
 
 	// The root is the parent of the common directory when the parent's .git
 	// entry leads to it: a normal repository, a bare repository cloned into
 	// <root>/.git, or the ".bare" layout (<root>/.git containing
-	// "gitdir: ./.bare"). Otherwise the common directory is a standalone bare
-	// repository and is the root itself; taking its parent would collapse
-	// every bare repository under the same directory.
+	// "gitdir: ./.bare"). A submodule records its root in core.worktree
+	// instead. Otherwise the common directory is a standalone bare repository
+	// and is the root itself; taking its parent would collapse every bare
+	// repository under the same directory.
 	repoRoot := filepath.Dir(commonDir)
 	if !gitEntryLeadsTo(repoRoot, commonDir) {
-		repoRoot = commonDir
+		if repoRoot, err = repo.getRootDir(); err != nil {
+			repoRoot = commonDir
+		}
 	}
 
 	// Resolve symlinks to ensure consistent path comparison

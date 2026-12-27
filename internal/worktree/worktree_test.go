@@ -31,6 +31,10 @@ func (m *mockGit) ListWorktrees() ([]models.Worktree, error) {
 	return m.worktrees, nil
 }
 
+func (m *mockGit) CheckWorktreePath(string) error {
+	return nil
+}
+
 func (m *mockGit) AddWorktree(path, branch string, createBranch bool) error {
 	if m.addError != nil {
 		return m.addError

@@ -128,6 +128,17 @@ func newBareLayout(t *testing.T, repo *TestRepository) *TestRepository {
 	return &TestRepository{Path: root}
 }
 
+// newSubmodule adds repo as a submodule of a new repository and returns the
+// submodule.
+func newSubmodule(t *testing.T, repo *TestRepository) *TestRepository {
+	t.Helper()
+	super := NewTestRepository(t)
+	if err := super.run("-c", "protocol.file.allow=always", "submodule", "add", repo.Path, "submodule"); err != nil {
+		t.Fatalf("Failed to add submodule: %v", err)
+	}
+	return &TestRepository{Path: filepath.Join(super.Path, "submodule")}
+}
+
 func (r *TestRepository) getCurrentBranch() (string, error) {
 	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
 	cmd.Dir = r.Path
@@ -682,6 +693,22 @@ func TestGetMainRepositoryPath(t *testing.T) {
 				t.Helper()
 				layout := newBareLayout(t, repo)
 				return layout.CreateWorktreeWithNewBranch(t, filepath.Join(layout.Path, "wt")), layout.Path
+			},
+		},
+		{
+			name: "from submodule",
+			setup: func(t *testing.T, repo *TestRepository) (string, string) {
+				t.Helper()
+				submodule := newSubmodule(t, repo)
+				return submodule.Path, submodule.Path
+			},
+		},
+		{
+			name: "from linked worktree of submodule",
+			setup: func(t *testing.T, repo *TestRepository) (string, string) {
+				t.Helper()
+				submodule := newSubmodule(t, repo)
+				return submodule.CreateWorktreeWithNewBranch(t, filepath.Join(t.TempDir(), "wt")), submodule.Path
 			},
 		},
 	}

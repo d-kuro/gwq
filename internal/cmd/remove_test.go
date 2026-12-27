@@ -238,6 +238,18 @@ func setupRepo(t *testing.T) (repo, worktreePath string) {
 	return repo, filepath.Join(home, "worktrees", "feature")
 }
 
+// writeConfig writes the global config of the HOME that setupRepo creates.
+func writeConfig(t *testing.T, content string) {
+	t.Helper()
+	path := filepath.Join(os.Getenv("HOME"), ".config", "gwq", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func openRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg, err := registry.New()

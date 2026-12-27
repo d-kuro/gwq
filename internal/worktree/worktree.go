@@ -16,6 +16,7 @@ import (
 // GitInterface defines the git operations used by Manager.
 type GitInterface interface {
 	ListWorktrees() ([]models.Worktree, error)
+	CheckWorktreePath(path string) error
 	AddWorktree(path, branch string, createBranch bool) error
 	AddWorktreeFromBase(path, branch, baseBranch string) error
 	PruneWorktrees() error
@@ -154,6 +155,10 @@ func (m *Manager) preparePath(customPath, branch string) (string, error) {
 		return "", fmt.Errorf("failed to expand path: %w", err)
 	}
 	path = expandedPath
+
+	if err := m.git.CheckWorktreePath(path); err != nil {
+		return "", err
+	}
 
 	if m.config.Worktree.AutoMkdir {
 		dir := filepath.Dir(path)
