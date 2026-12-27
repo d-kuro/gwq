@@ -56,6 +56,14 @@ cd gwq
 go build -o gwq ./cmd/gwq
 ```
 
+### Verify a download
+
+To check that GitHub Actions built an archive from this repository, run this command. It works for releases after v0.2.1:
+
+```bash
+gh attestation verify gwq_Darwin_arm64.tar.gz --repo d-kuro/gwq
+```
+
 ## Quick Start
 
 ```bash

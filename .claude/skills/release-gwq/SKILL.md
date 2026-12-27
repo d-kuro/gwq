@@ -34,7 +34,7 @@ Copy this checklist and check off each step:
 - [ ] Step 5: Merge the release PR
 - [ ] Step 6: Tag the merge commit
 - [ ] Step 7: Watch the release workflow
-- [ ] Step 8: Sync the notes and verify
+- [ ] Step 8: Verify the release
 ```
 
 ## Step 1: Collect the changes and choose the version
@@ -55,7 +55,7 @@ If the user gave no version, bump the minor version when the release has a new f
 git switch --no-track -c release/<version> origin/main
 ```
 
-Write `docs/release-notes/<version>.md` from the template below. Match the tone of the newest file in that directory, and read a PR with `gh pr view <number>` when its title does not say what changed for users.
+Write `docs/release-notes/<version>.md` from the template below. goreleaser publishes this file as the notes of the GitHub Release, and fails without it. Match the tone of the newest file in that directory, and read a PR with `gh pr view <number>` when its title does not say what changed for users.
 
 - List a change under Breaking Changes when it can break a user's script or config. Changed output and exit codes count.
 - List every author from step 1 under Contributors, except `d-kuro` and bots.
@@ -166,14 +166,13 @@ gh run watch <run-id> --exit-status --interval 10 >/dev/null
 
 Keep `--branch`. Without it, the newest run can be the successful run of the previous release. If the list is empty, retry after a few seconds. The run takes about two minutes, so watch it in the background.
 
-If the run fails, report the output of `gh run view <run-id> --log-failed` and stop.
+If the run fails, report the output of `gh run view <run-id> --log-failed` and stop. If `gh release view <version>` shows a published release, do not rerun the job, because goreleaser cannot replace the assets of an immutable release. Tell the user what is missing, the Homebrew update or the attestation, and ask whether to fix it by hand or to release a new patch version.
 
-## Step 8: Sync the notes and verify
+## Step 8: Verify the release
 
 ```bash
-notes=$(git show <version>:docs/release-notes/<version>.md) && gh release edit <version> --notes "$notes"
-gh release view <version> --json isDraft,url,assets --jq '.isDraft, .url, .assets[].name'
+gh release view <version> --json isImmutable,url,assets --jq '.isImmutable, .url, .assets[].name'
 gh api repos/d-kuro/homebrew-tap/contents/Formula/gwq.rb -H 'Accept: application/vnd.github.raw' | grep '^ *version'
 ```
 
-The release must not be a draft, must have assets, and the formula must show the new version. Then run `git switch main && git pull --ff-only`, unless another worktree has `main` checked out, and give the user the release URL.
+The release must be immutable and have assets, and the formula must show the new version. Then run `git switch main && git pull --ff-only`, unless another worktree has `main` checked out, and give the user the release URL.
