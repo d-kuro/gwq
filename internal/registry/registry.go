@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -171,7 +173,7 @@ func (r *Registry) Get(path string) (*WorktreeEntry, bool) {
 	return entry, ok
 }
 
-// ListExpired returns all worktrees that have expired.
+// ListExpired returns all worktrees that have expired, sorted by path.
 func (r *Registry) ListExpired() []*WorktreeEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -182,6 +184,9 @@ func (r *Registry) ListExpired() []*WorktreeEntry {
 			entries = append(entries, entry)
 		}
 	}
+	slices.SortFunc(entries, func(a, b *WorktreeEntry) int {
+		return strings.Compare(a.Path, b.Path)
+	})
 
 	return entries
 }

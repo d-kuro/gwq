@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -63,6 +64,18 @@ func TestRegistry_ListExpired(t *testing.T) {
 
 	entries := []*WorktreeEntry{
 		{
+			Path:         "/path/to/expired4",
+			Branch:       "expired-branch-4",
+			RegisteredAt: time.Now(),
+			ExpiresAt:    &pastTime,
+		},
+		{
+			Path:         "/path/to/expired3",
+			Branch:       "expired-branch-3",
+			RegisteredAt: time.Now(),
+			ExpiresAt:    &pastTime,
+		},
+		{
 			Path:         "/path/to/expired1",
 			Branch:       "expired-branch-1",
 			RegisteredAt: time.Now(),
@@ -106,29 +119,13 @@ func TestRegistry_ListExpired(t *testing.T) {
 		t.Fatalf("Failed to load registry: %v", err)
 	}
 
-	// Test ListExpired
-	expired := r.ListExpired()
-	if len(expired) != 2 {
-		t.Errorf("ListExpired() returned %d entries, want 2", len(expired))
+	var got []string
+	for _, entry := range r.ListExpired() {
+		got = append(got, entry.Path)
 	}
-
-	// Check that only expired entries are returned
-	expiredPaths := make(map[string]bool)
-	for _, e := range expired {
-		expiredPaths[e.Path] = true
-	}
-
-	if !expiredPaths["/path/to/expired1"] {
-		t.Error("ListExpired() missing /path/to/expired1")
-	}
-	if !expiredPaths["/path/to/expired2"] {
-		t.Error("ListExpired() missing /path/to/expired2")
-	}
-	if expiredPaths["/path/to/not-expired"] {
-		t.Error("ListExpired() should not include /path/to/not-expired")
-	}
-	if expiredPaths["/path/to/no-expiration"] {
-		t.Error("ListExpired() should not include /path/to/no-expiration")
+	want := []string{"/path/to/expired1", "/path/to/expired2", "/path/to/expired3", "/path/to/expired4"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ListExpired() paths = %v, want %v", got, want)
 	}
 }
 
