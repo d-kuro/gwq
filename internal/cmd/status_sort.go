@@ -90,5 +90,5 @@ func getStatusPriority(status models.WorktreeState) int {
 
 // countTotalChanges calculates the total number of changes in a git status.
 func countTotalChanges(gs models.GitStatus) int {
-	return gs.Modified + gs.Added + gs.Deleted + gs.Untracked + gs.Staged
+	return gs.Modified + gs.Added + gs.Deleted + gs.Untracked + gs.Staged + gs.Conflicts
 }

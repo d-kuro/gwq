@@ -7,6 +7,32 @@ import (
 	"github.com/d-kuro/gwq/pkg/models"
 )
 
+func TestProcessStatusLineUnmerged(t *testing.T) {
+	collector := NewStatusCollector(false, false)
+	for _, code := range []string{"DD", "AU", "UD", "UA", "DU", "AA", "UU"} {
+		t.Run(code, func(t *testing.T) {
+			var status models.GitStatus
+			collector.processStatusLine(code+" report.csv", &status)
+			want := models.GitStatus{Conflicts: 1}
+			if status != want {
+				t.Errorf("got %+v, want %+v", status, want)
+			}
+		})
+	}
+}
+
+func TestProcessStatusLineMixedChanges(t *testing.T) {
+	collector := NewStatusCollector(false, false)
+	var status models.GitStatus
+	collector.processStatusLine("MM notes.txt", &status)
+	collector.processStatusLine("AA report.csv", &status)
+
+	want := models.GitStatus{Staged: 1, Modified: 1, Conflicts: 1}
+	if status != want {
+		t.Errorf("got %+v, want %+v", status, want)
+	}
+}
+
 func TestCalculateSummary(t *testing.T) {
 	tests := []struct {
 		name     string
