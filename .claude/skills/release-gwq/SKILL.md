@@ -5,7 +5,7 @@ description: Prepares and publishes a gwq release, from the release notes and th
 
 # Release gwq
 
-Pushing the tag publishes the GitHub Release and updates the Homebrew formula. Get the user's approval (step 3) in this conversation before step 5 or 6, also when you resume there.
+Pushing the tag publishes the GitHub Release and updates the Homebrew cask. Get the user's approval (step 3) in this conversation before step 5 or 6, also when you resume there.
 
 ```bash
 git fetch --tags origin
@@ -172,7 +172,7 @@ If the run fails, report the output of `gh run view <run-id> --log-failed` and s
 
 ```bash
 gh release view <version> --json isImmutable,url,assets --jq '.isImmutable, .url, .assets[].name'
-gh api repos/d-kuro/homebrew-tap/contents/Formula/gwq.rb -H 'Accept: application/vnd.github.raw' | grep '^ *version'
+gh api repos/d-kuro/homebrew-tap/contents/Casks/gwq.rb -H 'Accept: application/vnd.github.raw' | grep '^ *version'
 ```
 
-The release must be immutable and have assets, and the formula must show the new version. Then run `git switch main && git pull --ff-only`, unless another worktree has `main` checked out, and give the user the release URL.
+The release must be immutable and have assets, and the cask must show the new version. Then run `git switch main && git pull --ff-only`, unless another worktree has `main` checked out, and give the user the release URL.
