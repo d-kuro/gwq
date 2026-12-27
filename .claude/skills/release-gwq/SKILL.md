@@ -1,102 +1,94 @@
 ---
 name: release-gwq
-description: "Guide the gwq release process step by step: create release branch, write release notes, open PR, tag, and sync GitHub Release. Use this skill whenever the user wants to release a new version, cut a release, create a tag, bump version, or says /release-gwq. Takes a version argument like /release-gwq v0.0.15."
+description: Prepares and publishes a gwq release, from the release notes and the release PR to the version tag and the GitHub Release. Use when the user wants to release gwq, cut or tag a new version, bump the version, write release notes, or resume an unfinished release. Takes an optional version, such as /release-gwq v0.2.1.
 ---
 
-# Release
+# Release gwq
 
-Automate the gwq release process. Takes a version argument (e.g., `/release-gwq v0.0.15`).
-
-## Prerequisites
-
-- `gh` CLI installed and authenticated
-- Write access to `d-kuro/gwq`
-
-## Release Flow
-
-The release is a two-phase process. Phase 1 prepares the release (branch, notes, PR). Phase 2 happens after the PR is merged (tag, publish, sync notes). Guide the user through each step, confirming before destructive or visible actions.
-
-### Phase 1: Prepare Release
-
-#### Step 1 — Determine version
-
-Parse the version from the argument. If not provided, ask the user. The version must follow semver format: `vX.Y.Z` (with leading `v`). If the user gives a version without the `v` prefix, add it.
-
-Find the previous tag to use for changelog comparison:
+Pushing the tag publishes the GitHub Release and updates the Homebrew formula. Get the user's approval (step 3) in this conversation before step 5 or 6, also when you resume there.
 
 ```bash
-git tag --sort=-v:refname | head -1
+git fetch --tags origin
+gh release view --json tagName --jq .tagName # prints <prev>, the latest release
 ```
 
-If no previous tag exists, use the first commit as the base.
+In the commands, `<version>` is the new version as `vX.Y.Z`. Add the `v` if the user leaves it out.
 
-#### Step 2 — Update main and create release branch
+If the user gives a version, check how far its release has got:
 
 ```bash
-git checkout main
-git pull origin main
-git checkout -b release/<version>
+git ls-remote --tags origin <version> # exists: step 7
+gh pr list --state all --head release/<version> --json number,state # MERGED: step 6, OPEN: step 5
+git branch --list release/<version> # exists: step 1, but switch to it in step 2 instead of creating it
 ```
 
-#### Step 3 — Find changes since last release
+Start at the step of the first command that matches, or at step 1 if none does.
 
-Gather PR information for release notes. Find the date of the previous tag (or use repo creation date if first release):
+Copy this checklist and check off each step:
+
+```
+- [ ] Step 1: Collect the changes and choose the version
+- [ ] Step 2: Write the release notes
+- [ ] Step 3: Get the user's approval
+- [ ] Step 4: Open the release PR
+- [ ] Step 5: Merge the release PR
+- [ ] Step 6: Tag the merge commit
+- [ ] Step 7: Watch the release workflow
+- [ ] Step 8: Sync the notes and verify
+```
+
+## Step 1: Collect the changes and choose the version
 
 ```bash
-PREV_TAG=$(git tag --sort=-v:refname | head -1)
-if [ -n "$PREV_TAG" ]; then
-  SINCE=$(git log -1 --format=%aI "$PREV_TAG")
-else
-  SINCE=$(git log --reverse --format=%aI | head -1)
-fi
+gh api repos/d-kuro/gwq/compare/<prev>...main \
+  --jq '.commits[] | "\(.author.login)\t\(.commit.message | split("\n")[0])"'
+gh run list --workflow build.yaml --branch main --limit 1 --json status,conclusion
 ```
 
-List merged PRs since that date:
+Stop and tell the user if there are no unreleased commits, or if the latest build on `main` did not succeed.
+
+If the user gave no version, bump the minor version when the release has a new feature, and the patch version when it does not. Then check how far that version's release has got, as above.
+
+## Step 2: Write the release notes
 
 ```bash
-gh pr list --state merged --search "merged:>$SINCE" --json number,title,author,labels
+git switch --no-track -c release/<version> origin/main
 ```
 
-#### Step 4 — Find external contributors
+Write `docs/release-notes/<version>.md` from the template below. Match the tone of the newest file in that directory, and read a PR with `gh pr view <number>` when its title does not say what changed for users.
 
-Exclude the maintainer and bots:
+- List a change under Breaking Changes when it can break a user's script or config. Changed output and exit codes count.
+- List every author from step 1 under Contributors, except `d-kuro` and bots.
+- Omit empty sections.
 
-```bash
-gh pr list --state merged --search "merged:>$SINCE" \
-  --json number,title,author \
-  --jq '.[] | select(.author.login != "d-kuro" and (.author.login | test("\\[bot\\]$") | not)) | "- @\(.author.login) (#\(.number))"'
-```
-
-If no external contributors, omit the Contributors section from the release notes.
-
-#### Step 5 — Write release notes
-
-Create `docs/release-notes/<version>.md` using the template below. Categorize PRs by their content. Omit empty sections.
-
-```markdown
+````markdown
 # Release <version>
 
 ## 🎉 New Features
 
-### Feature Name (#PR)
+### Feature name (#PR)
 
-Description of the feature.
+What users can now do, with an example.
+
+## 🔒 Security
+
+- What an attacker could do, and which versions are affected (#PR)
 
 ## 🐛 Bug Fixes
 
-- Fix description (#PR)
+- What works now, and what happened before (#PR)
 
 ## 📚 Documentation
 
-- Documentation changes (#PR)
+- Change (#PR)
 
 ## 🧹 Code Improvements
 
-- Refactoring or internal changes (#PR)
+- Change (#PR)
 
 ## ⚠️ Breaking Changes
 
-- Breaking change description
+1. What changed, and what users must do
 
 ## 👥 Contributors
 
@@ -106,96 +98,82 @@ Description of the feature.
 
 **Homebrew:**
 
-\`\`\`bash
+```bash
 brew upgrade d-kuro/tap/gwq
-\`\`\`
+```
 
 **Go:**
 
-\`\`\`bash
+```bash
 go install github.com/d-kuro/gwq/cmd/gwq@<version>
-\`\`\`
-
-**Full Changelog**: https://github.com/d-kuro/gwq/compare/<prev-version>...<version>
 ```
 
-After writing, show the draft to the user and ask for edits before proceeding.
+**Full Changelog**: https://github.com/d-kuro/gwq/compare/<prev>...<version>
+````
 
-#### Step 6 — Commit, push, and create PR
+## Step 3: Get the user's approval
+
+Show the notes. Say that approval covers merging the PR, pushing the tag, and publishing to GitHub Releases and Homebrew. Then wait for the answer.
+
+If the user asks for edits, make them and ask again. If the user approves only the notes, stop after step 4.
+
+## Step 4: Open the release PR
 
 ```bash
 git add docs/release-notes/<version>.md
-git commit -m "docs: add release notes for <version>"
+git commit -m "docs: add release notes for <version>" docs/release-notes/<version>.md
 git push -u origin release/<version>
+gh pr create --base main --title "Release <version>" --body "See \`docs/release-notes/<version>.md\`."
 ```
+
+## Step 5: Merge the release PR
 
 ```bash
-gh pr create --title "Release <version>" --body "$(cat <<'EOF'
-## Summary
-
-Release <version>
-
-See `docs/release-notes/<version>.md` for details.
-EOF
-)"
+gh pr view release/<version> --json headRefOid,files --jq '.headRefOid, .files[].path' # prints <head> and the changed files
 ```
 
-Tell the user: "PR created. Please merge it once CI passes. After merging, run `/release-gwq <version>` again or ask me to proceed with Phase 2."
-
-### Phase 2: Tag and Publish
-
-This phase runs after the PR is merged. If the user re-invokes the skill with the same version and the PR is already merged, proceed directly here.
-
-#### Step 7 — Create and push tag
+If the PR changes any file other than the release notes, stop and tell the user. Otherwise, merge it without waiting for CI, because `build.yaml` ignores Markdown files and no build runs:
 
 ```bash
-git checkout main
-git pull origin main
-git tag <version>
-git push origin <version>
+gh pr merge release/<version> --squash --match-head-commit <head>
 ```
 
-Tell the user: "Tag pushed. The GitHub Actions goreleaser workflow will automatically build and publish the release."
-
-Provide a link to monitor: `https://github.com/d-kuro/gwq/actions/workflows/goreleaser.yaml`
-
-#### Step 8 — Monitor workflow and sync notes
-
-After pushing the tag, use `CronCreate` to poll the release workflow every 2 minutes until it completes:
-
-```
-CronCreate(
-  cron: "*/2 * * * *",
-  recurring: true,
-  prompt: "Check the gwq release workflow status by running: gh run list --workflow=goreleaser.yaml --limit 1 --json status,conclusion,databaseId. If the latest run's status is 'completed', delete this cron job with CronDelete, then: if conclusion is 'success', proceed to sync release notes and verify (Step 9). If conclusion is 'failure', report the failure to the user with a link to the run."
-)
-```
-
-Tell the user: "Monitoring the release workflow. I'll notify you when it completes."
-
-#### Step 9 — Sync notes and verify
-
-Once the workflow succeeds, sync the release notes and verify:
+## Step 6: Tag the merge commit
 
 ```bash
-gh release edit <version> --notes-file docs/release-notes/<version>.md
-gh release view <version>
+git fetch origin
+gh pr view release/<version> --json mergeCommit --jq .mergeCommit.oid # prints <sha>
+git log --oneline <prev>..<sha>
+gh run list --workflow build.yaml --branch main --limit 1 --json status,conclusion
 ```
 
-Tell the user the release is complete and provide install instructions:
+Stop and ask the user if the log has a change that affects users and that the notes do not cover, or if the latest build on `main` did not succeed. Otherwise, push the tag:
 
-```
-brew install d-kuro/tap/gwq
-# or
-brew upgrade d-kuro/tap/gwq
+```bash
+git tag -m <version> <version> <sha> && git push origin <version>
 ```
 
-## Phase Detection
+Keep `-m`. When `tag.gpgsign` is true, `git tag` without it opens an editor and fails.
 
-When invoked, detect which phase to start from:
+Never move or reuse a pushed tag, because the Go module proxy caches it. Fix a bad release with a new patch version.
 
-1. If on a `release/<version>` branch with uncommitted release notes → resume at Step 5
-2. If a PR for `release/<version>` exists and is merged → start Phase 2 (Step 7)
-3. If a PR for `release/<version>` exists and is open → tell user to merge, then Phase 2
-4. If the tag already exists → skip to Step 8 (sync notes)
-5. Otherwise → start from Step 1
+## Step 7: Watch the release workflow
+
+```bash
+gh run list --workflow goreleaser.yaml --branch <version> --json databaseId
+gh run watch <run-id> --exit-status --interval 10 >/dev/null
+```
+
+Keep `--branch`. Without it, the newest run can be the successful run of the previous release. If the list is empty, retry after a few seconds. The run takes about two minutes, so watch it in the background.
+
+If the run fails, report the output of `gh run view <run-id> --log-failed` and stop.
+
+## Step 8: Sync the notes and verify
+
+```bash
+notes=$(git show <version>:docs/release-notes/<version>.md) && gh release edit <version> --notes "$notes"
+gh release view <version> --json isDraft,url,assets --jq '.isDraft, .url, .assets[].name'
+gh api repos/d-kuro/homebrew-tap/contents/Formula/gwq.rb -H 'Accept: application/vnd.github.raw' | grep '^ *version'
+```
+
+The release must not be a draft, must have assets, and the formula must show the new version. Then run `git switch main && git pull --ff-only`, unless another worktree has `main` checked out, and give the user the release URL.
