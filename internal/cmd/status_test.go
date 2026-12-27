@@ -248,6 +248,23 @@ func TestFormatChanges(t *testing.T) {
 			},
 			expected: "5 added, 3 modified, 2 deleted, 1 untracked",
 		},
+		{
+			name: "only conflicts",
+			status: models.GitStatus{
+				Conflicts: 2,
+			},
+			expected: "2 conflicted",
+		},
+		{
+			name: "conflicts with other changes",
+			status: models.GitStatus{
+				Conflicts: 1,
+				Added:     1,
+				Modified:  3,
+				Untracked: 2,
+			},
+			expected: "1 conflicted, 1 added, 3 modified, 2 untracked",
+		},
 	}
 
 	for _, tt := range tests {
