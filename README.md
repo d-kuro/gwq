@@ -495,6 +495,8 @@ For detailed configuration and shell function setup, see: [A Coding-Agent-Friend
 
 This structure prevents naming conflicts and preserves context about which repository a worktree belongs to.
 
+A relative `basedir`, or a relative `repository` that is not a glob, starts at the main repository root, even when you run `gwq` in a subdirectory or in another worktree. Outside a repository, it starts at the current directory. In a standalone bare repository such as `myproject.git`, `gwq add` refuses `./worktrees`, because Git keeps its own records there and `git worktree prune` deletes anything else. Use another directory, such as `../worktrees`.
+
 When a per-repository `basedir` is configured, worktrees are rooted there instead of the global basedir. The path within still follows the naming template:
 
 ```

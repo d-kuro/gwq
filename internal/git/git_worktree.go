@@ -73,6 +73,29 @@ func (g *Git) ListWorktrees() ([]models.Worktree, error) {
 	return worktrees, nil
 }
 
+// CheckWorktreePath returns an error when path lies in the directory where git
+// keeps its own records of worktrees. `git worktree prune`, which `git gc` also
+// runs, deletes everything else in there.
+func (g *Git) CheckWorktreePath(path string) error {
+	commonDir, err := g.getCommonDir()
+	if err != nil {
+		return err
+	}
+	gitDir, err := os.Stat(commonDir)
+	if err != nil {
+		return err
+	}
+	for dir := path; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if !strings.EqualFold(filepath.Base(dir), "worktrees") { // macOS and Windows ignore case
+			continue
+		}
+		if parent, err := os.Stat(filepath.Dir(dir)); err == nil && os.SameFile(parent, gitDir) {
+			return fmt.Errorf("%s is inside %s, where `git worktree prune` would delete it: use another path or basedir", path, dir)
+		}
+	}
+	return nil
+}
+
 // AddWorktree creates a new worktree.
 func (g *Git) AddWorktree(path, branch string, createBranch bool) error {
 	args := []string{"worktree", "add"}

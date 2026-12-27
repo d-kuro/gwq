@@ -60,6 +60,11 @@ func Unique[T comparable](slice []T) []T {
 // ExpandPath expands environment variables, tilde (~), and converts relative paths to absolute paths.
 // It returns an error if the path cannot be expanded.
 func ExpandPath(path string) (string, error) {
+	return ExpandPathFunc(path, filepath.Abs)
+}
+
+// ExpandPathFunc is ExpandPath with abs converting relative paths to absolute paths.
+func ExpandPathFunc(path string, abs func(string) (string, error)) (string, error) {
 	if path == "" {
 		return "", nil
 	}
@@ -82,7 +87,7 @@ func ExpandPath(path string) (string, error) {
 
 	// Step 3: Convert to absolute path if relative
 	if !filepath.IsAbs(path) {
-		absPath, err := filepath.Abs(path)
+		absPath, err := abs(path)
 		if err != nil {
 			return "", fmt.Errorf("failed to get absolute path: %w", err)
 		}

@@ -229,15 +229,8 @@ func TestAdd_FromIsTheStartCommit(t *testing.T) {
 	for _, args := range [][]string{{"-b", "feature"}, {"-b", "feature", "--base", "main"}} {
 		t.Run("setup command that commits "+strings.Join(args, " "), func(t *testing.T) {
 			repo, _ := setupRepo(t)
-			configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "gwq")
-			if err := os.MkdirAll(configDir, 0755); err != nil {
-				t.Fatal(err)
-			}
-			config := fmt.Sprintf("[[repository_settings]]\nrepository = %q\nsetup_commands = [%q]\n",
-				repo, "git commit --allow-empty -m setup")
-			if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(config), 0644); err != nil {
-				t.Fatal(err)
-			}
+			writeConfig(t, fmt.Sprintf("[[repository_settings]]\nrepository = %q\nsetup_commands = [%q]\n",
+				repo, "git commit --allow-empty -m setup"))
 			t.Chdir(repo)
 
 			stdout, _, err := executeAdd(t, args...)
@@ -314,6 +307,92 @@ func TestAdd_PathShadowsRefWarning(t *testing.T) {
 			}
 			if got := strings.Contains(stderr, "is also a git ref"); got != tt.want {
 				t.Errorf("warned = %v, want %v (stderr = %q)", got, tt.want, stderr)
+			}
+		})
+	}
+}
+
+func TestAdd_RelativeBaseDir(t *testing.T) {
+	const global = "[worktree]\nbasedir = %q\n"
+	const perRepository = "[[repository_settings]]\nrepository = \".\"\nbasedir = %q\n"
+	tests := []struct {
+		name    string
+		config  string
+		baseDir string
+		from    string // relative to the repository
+		want    string // relative to the repository
+	}{
+		{name: "main worktree", config: global, baseDir: "./worktrees", from: ".", want: "worktrees"},
+		{name: "subdirectory", config: global, baseDir: "./worktrees", from: "sub", want: "worktrees"},
+		{name: "linked worktree", config: global, baseDir: "./worktrees", from: "../trees/linked", want: "worktrees"},
+		{name: "parent directory", config: global, baseDir: "../shared", from: "../trees/linked", want: "../shared"},
+		{name: "environment variable", config: global, baseDir: "$RELATIVE/worktrees", from: "../trees/linked", want: "relative/worktrees"},
+		{name: "repository setting", config: perRepository, baseDir: "./worktrees", from: "../trees/linked", want: "worktrees"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, _ := setupRepo(t)
+			t.Setenv("RELATIVE", "relative")
+			if err := os.Mkdir(filepath.Join(repo, "sub"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			mustGit(t, repo, "worktree", "add", "-b", "linked", "../trees/linked")
+			writeConfig(t, fmt.Sprintf(tt.config, tt.baseDir))
+			t.Chdir(filepath.Join(repo, tt.from))
+
+			stdout, _, err := executeAdd(t, "-b", "feature")
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := filepath.Join(repo, tt.want, "github.com", "user", "repo", "feature")
+			if line := "  path: " + want + "\n"; !strings.Contains(stdout, line) {
+				t.Errorf("stdout = %q, want to contain %q", stdout, line)
+			}
+		})
+	}
+}
+
+func TestAdd_BareRepository(t *testing.T) {
+	setup := func(t *testing.T, baseDir string) (bare string) {
+		t.Helper()
+		repo, _ := setupRepo(t)
+		bare = filepath.Join(repo, "..", "bare.git")
+		linked := filepath.Join(repo, "..", "trees", "linked")
+		mustGit(t, repo, "clone", "--bare", repo, bare)
+		mustGit(t, bare, "remote", "set-url", "origin", "https://github.com/user/bare.git")
+		mustGit(t, bare, "worktree", "add", "-b", "linked", linked)
+		writeConfig(t, fmt.Sprintf("[worktree]\nbasedir = %q\n", baseDir))
+		t.Chdir(linked)
+		return bare
+	}
+
+	t.Run("relative basedir starts at the repository", func(t *testing.T) {
+		bare := setup(t, "../shared")
+
+		stdout, _, err := executeAdd(t, "-b", "feature")
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(bare, "..", "shared", "github.com", "user", "bare", "feature")
+		if line := "  path: " + want + "\n"; !strings.Contains(stdout, line) {
+			t.Errorf("stdout = %q, want to contain %q", stdout, line)
+		}
+	})
+
+	for _, baseDir := range []string{"./worktrees", "./Worktrees"} {
+		t.Run("refuses "+baseDir+", which git prunes", func(t *testing.T) {
+			bare := setup(t, baseDir)
+
+			_, _, err := executeAdd(t, "-b", "feature")
+
+			if err == nil || !strings.Contains(err.Error(), "git worktree prune") {
+				t.Errorf("add error = %v, want a refusal that names git worktree prune", err)
+			}
+			if _, err := os.Stat(filepath.Join(bare, baseDir, "github.com")); !os.IsNotExist(err) {
+				t.Errorf("a refused add left a directory behind: %v", err)
 			}
 		})
 	}
