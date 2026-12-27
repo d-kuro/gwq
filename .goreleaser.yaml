@@ -35,7 +35,7 @@ builds:
 
 archives:
   - id: gwq
-    builds:
+    ids:
       - gwq
     formats: [tar.gz]
     # this name template makes the OS and Arch compatible with the results of `uname`.
@@ -51,19 +51,10 @@ archives:
       - goos: windows
         formats: [zip]
 
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
-
 release:
-  footer: >-
-
-    ---
-
-    Released by [GoReleaser](https://github.com/goreleaser/goreleaser).
+  # Fail before the build when the release of this tag is already published and immutable.
+  preflight:
+    fail_on_error: true
 
 brews:
   - repository:
