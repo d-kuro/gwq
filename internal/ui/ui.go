@@ -4,7 +4,9 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/d-kuro/gwq/internal/table"
@@ -205,12 +207,12 @@ func (p *Printer) formatTime(t time.Time) string {
 func (p *Printer) printConfigRecursive(prefix string, data any) {
 	switch v := data.(type) {
 	case map[string]any:
-		for key, value := range v {
+		for _, key := range slices.Sorted(maps.Keys(v)) {
 			newPrefix := key
 			if prefix != "" {
 				newPrefix = prefix + "." + key
 			}
-			p.printConfigRecursive(newPrefix, value)
+			p.printConfigRecursive(newPrefix, v[key])
 		}
 	default:
 		fmt.Printf("%s = %v\n", prefix, v)

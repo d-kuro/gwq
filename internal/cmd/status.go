@@ -213,7 +213,7 @@ func runWatchLoop(ctx context.Context, refresh func() error, interval time.Durat
 }
 
 func collectWorktreeStatuses(ctx context.Context, cfg *models.Config, printer *ui.Printer) ([]*models.WorktreeStatus, error) {
-	var worktrees []*models.Worktree
+	var worktrees []models.Worktree
 
 	g, err := git.NewFromCwd()
 	if err != nil || statusGlobal {
@@ -221,24 +221,12 @@ func collectWorktreeStatuses(ctx context.Context, cfg *models.Config, printer *u
 		if err != nil {
 			return nil, fmt.Errorf("failed to discover worktrees: %w", err)
 		}
-		// Convert []*GlobalWorktreeEntry to []*models.Worktree
-		for _, entry := range globalEntries {
-			worktrees = append(worktrees, &models.Worktree{
-				Path:       entry.Path,
-				Branch:     entry.Branch,
-				CommitHash: entry.CommitHash,
-				IsMain:     entry.IsMain,
-			})
-		}
+		worktrees = discovery.ConvertToWorktreeModels(globalEntries, false)
 	} else {
 		wm := worktree.New(g, cfg)
-		localWorktrees, err := wm.List()
+		worktrees, err = wm.List()
 		if err != nil {
 			return nil, fmt.Errorf("failed to list worktrees: %w", err)
-		}
-		// Convert []models.Worktree to []*models.Worktree
-		for i := range localWorktrees {
-			worktrees = append(worktrees, &localWorktrees[i])
 		}
 	}
 

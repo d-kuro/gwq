@@ -268,11 +268,15 @@ func (f *Finder) generateWorktreePreview(wt models.Worktree, maxLines int) strin
 	if f.useTildeHome {
 		path = utils.TildePath(path)
 	}
+	created := "unknown"
+	if !wt.CreatedAt.IsZero() {
+		created = wt.CreatedAt.Format("2006-01-02 15:04")
+	}
 	preview := []string{
 		fmt.Sprintf("Branch: %s", wt.Branch),
 		fmt.Sprintf("Path: %s", path),
 		fmt.Sprintf("Commit: %s", truncateHash(wt.CommitHash)),
-		fmt.Sprintf("Created: %s", wt.CreatedAt.Format("2006-01-02 15:04")),
+		fmt.Sprintf("Created: %s", created),
 	}
 
 	if wt.IsMain {

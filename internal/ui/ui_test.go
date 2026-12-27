@@ -286,19 +286,14 @@ func TestPrintConfig(t *testing.T) {
 	output := string(out)
 	os.Stdout = oldStdout
 
-	// Verify output contains all settings
-	expectedLines := []string{
-		"worktree.basedir = ~/worktrees",
-		"worktree.auto_mkdir = true",
-		"ui.color = true",
-		"ui.icons = false",
-		"simple = value",
-	}
-
-	for _, expected := range expectedLines {
-		if !strings.Contains(output, expected) {
-			t.Errorf("Output should contain '%s'", expected)
-		}
+	want := `simple = value
+ui.color = true
+ui.icons = false
+worktree.auto_mkdir = true
+worktree.basedir = ~/worktrees
+`
+	if output != want {
+		t.Errorf("PrintConfig() output = %q, want settings sorted by key %q", output, want)
 	}
 }
 

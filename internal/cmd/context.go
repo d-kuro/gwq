@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/d-kuro/gwq/internal/config"
-	"github.com/d-kuro/gwq/internal/discovery"
 	"github.com/d-kuro/gwq/internal/finder"
 	"github.com/d-kuro/gwq/internal/git"
 	"github.com/d-kuro/gwq/internal/ui"
@@ -92,49 +91,6 @@ func CreateFinder(g *git.Git, cfg *models.Config) *finder.Finder {
 func CreateGlobalFinder(cfg *models.Config) *finder.Finder {
 	emptyGit := &git.Git{}
 	return finder.NewWithUI(emptyGit, &cfg.Finder, &cfg.UI)
-}
-
-// DiscoverGlobalWorktrees discovers global worktrees when -g flag is used.
-func (ctx *CommandContext) DiscoverGlobalWorktrees() ([]*models.Worktree, error) {
-	entries, err := discovery.DiscoverGlobalWorktrees(ctx.Config.Worktree.BaseDir)
-	if err != nil {
-		return nil, err
-	}
-
-	// Convert GlobalWorktreeEntry to models.Worktree
-	var worktrees []*models.Worktree
-	for _, entry := range entries {
-		worktrees = append(worktrees, &models.Worktree{
-			Path:       entry.Path,
-			Branch:     entry.Branch,
-			CommitHash: entry.CommitHash,
-			IsMain:     entry.IsMain,
-		})
-	}
-
-	return worktrees, nil
-}
-
-// GetWorktrees returns worktrees with support for both global and local modes
-func (ctx *CommandContext) GetWorktrees(forceGlobal bool) ([]*models.Worktree, error) {
-	// Use global discovery if forced or not in a git repository
-	if forceGlobal || !ctx.IsGitRepo {
-		return ctx.DiscoverGlobalWorktrees()
-	}
-
-	// Use local worktree manager for repository-specific worktrees
-	localWorktrees, err := ctx.WorktreeManager.List()
-	if err != nil {
-		return nil, fmt.Errorf("failed to list worktrees: %w", err)
-	}
-
-	// Convert []models.Worktree to []*models.Worktree
-	var worktrees []*models.Worktree
-	for i := range localWorktrees {
-		worktrees = append(worktrees, &localWorktrees[i])
-	}
-
-	return worktrees, nil
 }
 
 // WithGlobalLocalSupport handles commands that support both global and local modes.
