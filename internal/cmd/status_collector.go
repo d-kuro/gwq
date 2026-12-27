@@ -54,7 +54,7 @@ func NewStatusCollectorWithOptions(opts StatusCollectorOptions) *StatusCollector
 }
 
 // CollectAll collects status for all provided worktrees in parallel.
-func (c *StatusCollector) CollectAll(ctx context.Context, worktrees []*models.Worktree) ([]*models.WorktreeStatus, error) {
+func (c *StatusCollector) CollectAll(ctx context.Context, worktrees []models.Worktree) ([]*models.WorktreeStatus, error) {
 	statuses := make([]*models.WorktreeStatus, len(worktrees))
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -64,7 +64,7 @@ func (c *StatusCollector) CollectAll(ctx context.Context, worktrees []*models.Wo
 
 	for i, wt := range worktrees {
 		wg.Add(1)
-		go func(idx int, worktree *models.Worktree) {
+		go func(idx int, worktree models.Worktree) {
 			defer wg.Done()
 
 			select {
@@ -107,7 +107,7 @@ func (c *StatusCollector) CollectAll(ctx context.Context, worktrees []*models.Wo
 	return validStatuses, nil
 }
 
-func (c *StatusCollector) collectOne(ctx context.Context, worktree *models.Worktree) (*models.WorktreeStatus, error) {
+func (c *StatusCollector) collectOne(ctx context.Context, worktree models.Worktree) (*models.WorktreeStatus, error) {
 	status := &models.WorktreeStatus{
 		Path:       worktree.Path,
 		Branch:     worktree.Branch,

@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/d-kuro/gwq/pkg/models"
+	"github.com/d-kuro/gwq/internal/discovery"
 	"github.com/spf13/cobra"
 )
 
@@ -85,21 +85,17 @@ func runList(cmd *cobra.Command, args []string) error {
 }
 
 func showGlobalWorktrees(ctx *CommandContext) error {
-	worktreePointers, err := ctx.DiscoverGlobalWorktrees()
+	entries, err := discovery.DiscoverGlobalWorktrees(ctx.Config.Worktree.BaseDir)
 	if err != nil {
 		return fmt.Errorf("failed to discover worktrees: %w", err)
 	}
 
-	if len(worktreePointers) == 0 {
+	if len(entries) == 0 {
 		ctx.Printer.PrintInfo("No worktrees found in " + ctx.Config.Worktree.BaseDir)
 		return nil
 	}
 
-	// Convert from []*models.Worktree to []models.Worktree for printer
-	var worktrees []models.Worktree
-	for _, w := range worktreePointers {
-		worktrees = append(worktrees, *w)
-	}
+	worktrees := discovery.ConvertToWorktreeModels(entries, false)
 
 	if listJSON {
 		return ctx.Printer.PrintWorktreesJSON(worktrees)

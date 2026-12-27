@@ -390,6 +390,17 @@ func TestGenerateWorktreePreview_WithoutGit(t *testing.T) {
 	}
 }
 
+func TestGenerateWorktreePreview_UnknownCreatedAt(t *testing.T) {
+	// git lists a worktree whose directory was deleted.
+	wt := models.Worktree{Branch: "feature-branch", Path: "/deleted"}
+
+	preview := (&Finder{}).generateWorktreePreview(wt, 20)
+
+	if !strings.Contains(preview, "Created: unknown") {
+		t.Errorf("preview = %q, want Created: unknown", preview)
+	}
+}
+
 func TestGenerateWorktreePreview_MainWorktree(t *testing.T) {
 	wt := models.Worktree{
 		Branch:     "main",

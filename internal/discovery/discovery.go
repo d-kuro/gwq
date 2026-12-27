@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/d-kuro/gwq/internal/git"
 	"github.com/d-kuro/gwq/internal/url"
@@ -18,11 +19,8 @@ import (
 
 // GlobalWorktreeEntry represents a discovered worktree.
 type GlobalWorktreeEntry struct {
+	models.Worktree
 	RepositoryInfo *url.RepositoryInfo // Parsed repository information
-	Branch         string
-	Path           string
-	CommitHash     string
-	IsMain         bool
 }
 
 // DiscoverGlobalWorktrees finds all worktrees in the configured base directory.
@@ -181,11 +179,17 @@ func extractWorktreeInfo(worktreePath string) (*GlobalWorktreeEntry, error) {
 		return nil, fmt.Errorf("failed to get commit hash: %w", err)
 	}
 
+	var createdAt time.Time
+	if info, err := os.Stat(worktreePath); err == nil {
+		createdAt = info.ModTime()
+	}
+
 	return &GlobalWorktreeEntry{
 		RepositoryInfo: repoInfo,
 		Branch:         branch,
 		Path:           worktreePath,
 		CommitHash:     commitHash,
+		CreatedAt:      createdAt,
 	}, nil
 }
 
@@ -247,17 +251,10 @@ func ConvertToWorktreeModels(entries []*GlobalWorktreeEntry, showRepoName bool) 
 	worktrees := make([]models.Worktree, 0, len(entries))
 
 	for _, entry := range entries {
-		branch := entry.Branch
+		wt := entry.Worktree
 		if showRepoName && entry.RepositoryInfo != nil {
 			// Use repository name from parsed URL info
-			branch = fmt.Sprintf("%s:%s", entry.RepositoryInfo.Repository, entry.Branch)
-		}
-
-		wt := models.Worktree{
-			Branch:     branch,
-			Path:       entry.Path,
-			CommitHash: entry.CommitHash,
-			IsMain:     entry.IsMain,
+			wt.Branch = fmt.Sprintf("%s:%s", entry.RepositoryInfo.Repository, entry.Branch)
 		}
 		worktrees = append(worktrees, wt)
 	}
