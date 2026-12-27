@@ -120,11 +120,10 @@ func formatStatusNoColor(status models.WorktreeState) string {
 }
 
 func formatChanges(gs models.GitStatus) string {
-	if gs.Modified == 0 && gs.Added == 0 && gs.Deleted == 0 && gs.Untracked == 0 {
-		return "-"
-	}
-
 	parts := []string{}
+	if gs.Conflicts > 0 {
+		parts = append(parts, fmt.Sprintf("%d conflicted", gs.Conflicts))
+	}
 	if gs.Added > 0 {
 		parts = append(parts, fmt.Sprintf("%d added", gs.Added))
 	}
@@ -138,6 +137,9 @@ func formatChanges(gs models.GitStatus) string {
 		parts = append(parts, fmt.Sprintf("%d untracked", gs.Untracked))
 	}
 
+	if len(parts) == 0 {
+		return "-"
+	}
 	return strings.Join(parts, ", ")
 }
 
