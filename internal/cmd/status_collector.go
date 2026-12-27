@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -60,7 +61,7 @@ func (c *StatusCollector) CollectAll(ctx context.Context, worktrees []models.Wor
 	var mu sync.Mutex
 	var firstErr error
 
-	currentPath, _ := os.Getwd()
+	current := currentWorktree(worktrees)
 
 	for i, wt := range worktrees {
 		wg.Add(1)
@@ -83,10 +84,7 @@ func (c *StatusCollector) CollectAll(ctx context.Context, worktrees []models.Wor
 				return
 			}
 
-			if strings.HasPrefix(currentPath, worktree.Path) {
-				status.IsCurrent = true
-			}
-
+			status.IsCurrent = idx == current
 			statuses[idx] = status
 		}(i, wt)
 	}
@@ -105,6 +103,37 @@ func (c *StatusCollector) CollectAll(ctx context.Context, worktrees []models.Wor
 	}
 
 	return validStatuses, nil
+}
+
+// currentWorktree returns the index of the worktree that contains the working
+// directory, or -1. A worktree can lie inside another one; the innermost wins.
+func currentWorktree(worktrees []models.Worktree) int {
+	dir, err := os.Getwd()
+	if err != nil {
+		return -1
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return -1
+	}
+
+	roots := make([]os.FileInfo, len(worktrees))
+	for i, wt := range worktrees {
+		roots[i], _ = os.Stat(wt.Path) // nil, which matches nothing, for a deleted worktree
+	}
+	for {
+		if info, err := os.Stat(dir); err == nil {
+			// Paths can differ in letter case and still name the same directory.
+			i := slices.IndexFunc(roots, func(root os.FileInfo) bool { return os.SameFile(root, info) })
+			if i >= 0 {
+				return i
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return -1
+		}
+		dir = parent
+	}
 }
 
 func (c *StatusCollector) collectOne(ctx context.Context, worktree models.Worktree) (*models.WorktreeStatus, error) {
