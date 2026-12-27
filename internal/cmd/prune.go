@@ -26,7 +26,8 @@ This command removes administrative files from .git/worktrees for worktrees
 whose working directories have been deleted from the filesystem.
 
 With --expired flag, removes worktrees that have passed their expiration date.
-A worktree that contains another worktree is skipped, even with --force.`,
+A worktree that contains another worktree of the same repository is skipped,
+even with --force.`,
 	Example: `  # Clean up stale worktree information
   gwq prune
 

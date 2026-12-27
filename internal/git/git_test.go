@@ -346,6 +346,23 @@ func TestRemoveWorktree_Nested(t *testing.T) {
 	}
 }
 
+func TestRemoveWorktree_UnrelatedStaleWorktree(t *testing.T) {
+	repo := NewTestRepository(t)
+	dir := t.TempDir()
+	path := repo.CreateWorktreeWithNewBranch(t, filepath.Join(dir, "clean"))
+	repo.CreateWorktreeWithNewBranch(t, filepath.Join(dir, "old", "stale"))
+	if err := os.RemoveAll(filepath.Join(dir, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := New(repo.Path).RemoveWorktree(path, false); err != nil {
+		t.Errorf("RemoveWorktree() error = %v", err)
+	}
+}
+
 func TestPruneWorktrees(t *testing.T) {
 	repo := NewTestRepository(t)
 	g := New(repo.Path)

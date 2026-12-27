@@ -158,6 +158,30 @@ func TestRemoval_KeepsNestedWorktree(t *testing.T) {
 	}
 }
 
+func TestPruneExpiredDryRun_NestedWorktree(t *testing.T) {
+	repo, outer, inner := setupNestedWorktrees(t)
+	expired := time.Now().Add(-time.Hour)
+	if err := openRegistry(t).Register(&registry.WorktreeEntry{Path: outer, ExpiresAt: &expired}); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	origStdout, outFile := os.Stdout, tempFile(t)
+	os.Stdout = outFile
+	t.Cleanup(func() {
+		os.Stdout = origStdout
+		pruneExpired, pruneDryRun = false, false
+	})
+
+	if err := executeRoot(t, "prune", "--expired", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "Would skip (contains the worktree " + inner
+	if got := readFile(t, outFile); !strings.Contains(got, want) {
+		t.Errorf("output = %q, want it to contain %q", got, want)
+	}
+}
+
 func TestRemoveTargets_NestedWorktreeFirst(t *testing.T) {
 	repo, outer, inner := setupNestedWorktrees(t)
 	ctx := &CommandContext{Printer: ui.New(&models.UIConfig{})}

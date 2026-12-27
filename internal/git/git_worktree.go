@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/d-kuro/gwq/pkg/models"
@@ -141,7 +142,7 @@ func (g *Git) CheckNestedWorktree(path string) error {
 	}
 	for _, wt := range worktrees {
 		dir, err := filepath.EvalSymlinks(wt.Path)
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			continue // deleted without git
 		}
 		if err != nil {
