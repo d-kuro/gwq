@@ -209,6 +209,8 @@ gwq remove --dry-run feature/old
 
 **Flags**: `-f` (force), `-b` (delete branch), `--force-delete-branch`, `-g` (global), `--dry-run`
 
+A worktree that contains another worktree is not removed, even with `-f`. Remove the inner one first.
+
 ### `gwq status`
 
 Monitor the status of all worktrees.

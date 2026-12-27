@@ -1,8 +1,11 @@
 package git
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -101,8 +104,14 @@ func (g *Git) AddWorktreeFromBase(path, branch, baseBranch string) error {
 	return nil
 }
 
-// RemoveWorktree removes a worktree.
+// RemoveWorktree removes a worktree. It refuses, even with force, when another
+// worktree lies inside: git would delete it with its uncommitted changes, and
+// does not count it as a change when its path is ignored.
 func (g *Git) RemoveWorktree(path string, force bool) error {
+	if err := g.CheckNestedWorktree(path); err != nil {
+		return err
+	}
+
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
@@ -113,6 +122,42 @@ func (g *Git) RemoveWorktree(path string, force bool) error {
 		return fmt.Errorf("failed to remove worktree: %w", err)
 	}
 
+	return nil
+}
+
+// CheckNestedWorktree returns an error when another worktree of the repository
+// lies inside the worktree at path.
+func (g *Git) CheckNestedWorktree(path string) error {
+	root, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	worktrees, err := g.ListWorktrees()
+	if err != nil {
+		return err
+	}
+	for _, wt := range worktrees {
+		dir, err := filepath.EvalSymlinks(wt.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // deleted without git
+		}
+		if err != nil {
+			return err
+		}
+		for dir != filepath.Dir(dir) {
+			dir = filepath.Dir(dir)
+			info, err := os.Stat(dir)
+			if err != nil {
+				return err
+			}
+			if os.SameFile(info, root) {
+				return fmt.Errorf("contains the worktree %s: remove that one first", wt.Path)
+			}
+		}
+	}
 	return nil
 }
 

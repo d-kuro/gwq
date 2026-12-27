@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/d-kuro/gwq/internal/discovery"
 	"github.com/d-kuro/gwq/internal/git"
@@ -31,6 +32,9 @@ The pattern can match against branch name or path.
 
 By default, only the worktree directory is removed and the branch is preserved.
 Use -b flag to also delete the branch after removing the worktree.
+
+A worktree that contains another worktree is not removed, even with -f.
+Remove the inner one first.
 
 When run inside a git repository, shows worktrees for the current repository.
 When run outside a git repository, shows all worktrees from the configured base directory.
@@ -251,6 +255,11 @@ func (t removeTarget) branchToDelete() string {
 
 // removeTargets removes every target and returns the failures joined.
 func removeTargets(ctx *CommandContext, targets []removeTarget) error {
+	// A worktree that contains another one can only be removed after it.
+	slices.SortStableFunc(targets, func(a, b removeTarget) int {
+		return len(b.path) - len(a.path)
+	})
+
 	if removeDryRun {
 		fmt.Println("Would remove the following worktrees:")
 		for _, t := range targets {
