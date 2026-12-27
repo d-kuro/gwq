@@ -166,13 +166,13 @@ gh run watch <run-id> --exit-status --interval 10 >/dev/null
 
 Keep `--branch`. Without it, the newest run can be the successful run of the previous release. If the list is empty, retry after a few seconds. The run takes about two minutes, so watch it in the background.
 
-If the run fails, report the output of `gh run view <run-id> --log-failed` and stop. When `gh release view <version>` shows a published release, do not rerun the job, because an immutable release cannot change. Fix the cause and release a new patch version.
+If the run fails, report the output of `gh run view <run-id> --log-failed` and stop. If `gh release view <version>` shows a published release, do not rerun the job, because goreleaser cannot replace the assets of an immutable release. Tell the user what is missing, the Homebrew update or the attestation, and ask whether to fix it by hand or to release a new patch version.
 
 ## Step 8: Verify the release
 
 ```bash
-gh release view <version> --json isDraft,isImmutable,url,assets --jq '.isDraft, .isImmutable, .url, .assets[].name'
+gh release view <version> --json isImmutable,url,assets --jq '.isImmutable, .url, .assets[].name'
 gh api repos/d-kuro/homebrew-tap/contents/Formula/gwq.rb -H 'Accept: application/vnd.github.raw' | grep '^ *version'
 ```
 
-The release must not be a draft, must be immutable, must have assets, and the formula must show the new version. Then run `git switch main && git pull --ff-only`, unless another worktree has `main` checked out, and give the user the release URL.
+The release must be immutable and have assets, and the formula must show the new version. Then run `git switch main && git pull --ff-only`, unless another worktree has `main` checked out, and give the user the release URL.
