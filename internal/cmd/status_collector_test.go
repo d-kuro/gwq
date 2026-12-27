@@ -19,7 +19,7 @@ func TestCollectAll_IsCurrent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(filepath.Join(root, "feat"), filepath.Join(root, "link")); err != nil {
+	if err := os.Symlink(filepath.Join(root, "feat-login/sub"), filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
 	var worktrees []models.Worktree
@@ -37,14 +37,14 @@ func TestCollectAll_IsCurrent(t *testing.T) {
 		{"subdirectory", "feat-login/sub", []string{"feat-login"}},
 		{"worktree that contains another one", "repo", []string{"repo"}},
 		{"worktree inside another one", "repo/worktrees/nested", []string{"repo/worktrees/nested"}},
-		{"symlink to a worktree", "link", []string{"feat"}},
+		{"symlink into a worktree", "link", []string{"feat-login"}},
 		{"different letter case", "FEAT", []string{"feat"}},
 		{"outside of all worktrees", ".", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := filepath.Join(root, tt.dir)
-			if _, err := os.Stat(dir); err != nil {
+			if _, err := os.Stat(dir); tt.dir == "FEAT" && os.IsNotExist(err) {
 				t.Skip("the file system is case-sensitive")
 			}
 			t.Chdir(dir)
