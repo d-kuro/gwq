@@ -317,6 +317,52 @@ func TestRemoveWorktree(t *testing.T) {
 	}
 }
 
+func TestRemoveWorktree_Nested(t *testing.T) {
+	for _, deleted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inner deleted without git=%v", deleted), func(t *testing.T) {
+			repo := NewTestRepository(t)
+			dir := t.TempDir()
+			outer := repo.CreateWorktreeWithNewBranch(t, filepath.Join(dir, "outer"))
+			inner := repo.CreateWorktreeWithNewBranch(t, filepath.Join(outer, "inner"))
+			if deleted {
+				if err := os.RemoveAll(inner); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := filepath.Join(dir, "link")
+			if err := os.Symlink(dir, link); err != nil {
+				t.Fatal(err)
+			}
+
+			err := New(repo.Path).RemoveWorktree(filepath.Join(link, "outer"), true)
+
+			if removed := err == nil; removed != deleted {
+				t.Errorf("RemoveWorktree() error = %v, want removed = %v", err, deleted)
+			}
+			if _, err := os.Stat(outer); os.IsNotExist(err) != deleted {
+				t.Errorf("stat outer error = %v, want removed = %v", err, deleted)
+			}
+		})
+	}
+}
+
+func TestRemoveWorktree_UnrelatedStaleWorktree(t *testing.T) {
+	repo := NewTestRepository(t)
+	dir := t.TempDir()
+	path := repo.CreateWorktreeWithNewBranch(t, filepath.Join(dir, "clean"))
+	repo.CreateWorktreeWithNewBranch(t, filepath.Join(dir, "old", "stale"))
+	if err := os.RemoveAll(filepath.Join(dir, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := New(repo.Path).RemoveWorktree(path, false); err != nil {
+		t.Errorf("RemoveWorktree() error = %v", err)
+	}
+}
+
 func TestPruneWorktrees(t *testing.T) {
 	repo := NewTestRepository(t)
 	g := New(repo.Path)

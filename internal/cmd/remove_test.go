@@ -4,10 +4,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/d-kuro/gwq/internal/git"
 	"github.com/d-kuro/gwq/internal/registry"
+	"github.com/d-kuro/gwq/internal/ui"
+	"github.com/d-kuro/gwq/pkg/models"
 	"github.com/spf13/viper"
 )
 
@@ -111,6 +115,104 @@ func TestRemove_ReportsFailedRemoval(t *testing.T) {
 			t.Errorf("remove %v deleted a dirty worktree: %v", args, err)
 		}
 	}
+}
+
+func TestRemoval_KeepsNestedWorktree(t *testing.T) {
+	tests := []struct {
+		args        []string
+		wantRefusal bool // prune reports a skipped worktree without an error
+	}{
+		{args: []string{"remove", "feature/outer"}, wantRefusal: true},
+		{args: []string{"remove", "-f", "feature/outer"}, wantRefusal: true},
+		{args: []string{"remove", "-g", "feature/outer"}, wantRefusal: true},
+		{args: []string{"prune", "--expired"}},
+		{args: []string{"prune", "--expired", "--force"}},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			repo, outer, inner := setupNestedWorktrees(t)
+			unsaved := filepath.Join(inner, "unsaved")
+			if err := os.WriteFile(unsaved, nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+			expired := time.Now().Add(-time.Hour)
+			if err := openRegistry(t).Register(&registry.WorktreeEntry{Path: outer, ExpiresAt: &expired}); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(repo)
+			t.Cleanup(func() { removeForce, removeGlobal, pruneExpired, pruneForce = false, false, false, false })
+
+			err := executeRoot(t, tt.args...)
+
+			if tt.wantRefusal && (err == nil || !strings.Contains(err.Error(), "contains the worktree")) {
+				t.Errorf("error = %v, want it to name the inner worktree", err)
+			}
+			if !tt.wantRefusal && err != nil {
+				t.Error(err)
+			}
+
+			if _, err := os.Stat(unsaved); err != nil {
+				t.Errorf("unsaved work in the inner worktree is gone: %v", err)
+			}
+		})
+	}
+}
+
+func TestPruneExpiredDryRun_NestedWorktree(t *testing.T) {
+	repo, outer, inner := setupNestedWorktrees(t)
+	expired := time.Now().Add(-time.Hour)
+	if err := openRegistry(t).Register(&registry.WorktreeEntry{Path: outer, ExpiresAt: &expired}); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	origStdout, outFile := os.Stdout, tempFile(t)
+	os.Stdout = outFile
+	t.Cleanup(func() {
+		os.Stdout = origStdout
+		pruneExpired, pruneDryRun = false, false
+	})
+
+	if err := executeRoot(t, "prune", "--expired", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "Would skip (contains the worktree " + inner
+	if got := readFile(t, outFile); !strings.Contains(got, want) {
+		t.Errorf("output = %q, want it to contain %q", got, want)
+	}
+}
+
+func TestRemoveTargets_NestedWorktreeFirst(t *testing.T) {
+	repo, outer, inner := setupNestedWorktrees(t)
+	ctx := &CommandContext{Printer: ui.New(&models.UIConfig{})}
+
+	err := removeTargets(ctx, []removeTarget{
+		{repo: git.New(repo), path: outer, label: "outer"},
+		{repo: git.New(repo), path: inner, label: "inner"},
+	})
+
+	if err != nil {
+		t.Errorf("removeTargets() error = %v", err)
+	}
+	if _, err := os.Stat(outer); !os.IsNotExist(err) {
+		t.Errorf("outer worktree still exists (stat error = %v)", err)
+	}
+}
+
+// setupNestedWorktrees creates a repository with a worktree inside another one,
+// at a path that git ignores, as basedir = "./worktrees" does.
+func setupNestedWorktrees(t *testing.T) (repo, outer, inner string) {
+	t.Helper()
+	repo, outer = setupRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("worktrees/\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, repo, "add", ".gitignore")
+	mustGit(t, repo, "commit", "-m", "ignore worktrees")
+	inner = filepath.Join(outer, "worktrees", "inner")
+	mustGit(t, repo, "worktree", "add", "-b", "feature/outer", outer)
+	mustGit(t, repo, "worktree", "add", "-b", "feature/inner", inner)
+	return repo, outer, inner
 }
 
 // setupRepo creates a repository and returns it with a free worktree

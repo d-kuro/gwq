@@ -25,7 +25,9 @@ var pruneCmd = &cobra.Command{
 This command removes administrative files from .git/worktrees for worktrees
 whose working directories have been deleted from the filesystem.
 
-With --expired flag, removes worktrees that have passed their expiration date.`,
+With --expired flag, removes worktrees that have passed their expiration date.
+A worktree that contains another worktree of the same repository is skipped,
+even with --force.`,
 	Example: `  # Clean up stale worktree information
   gwq prune
 
@@ -123,14 +125,19 @@ func runPruneExpired(cmd *cobra.Command, args []string) error {
 			continue
 		}
 
+		g := git.New(entry.Path)
 		if pruneDryRun {
+			if err := g.CheckNestedWorktree(entry.Path); err != nil {
+				fmt.Printf("Would skip (%v): %s\n", err, entry.Path)
+				skipped++
+				continue
+			}
 			fmt.Printf("Would remove: %s (branch: %s)\n", entry.Path, entry.Branch)
 			removed++
 			continue
 		}
 
 		// Remove the worktree using git
-		g := git.New(entry.Path)
 		if err := g.RemoveWorktree(entry.Path, pruneForce); err != nil {
 			fmt.Printf("Failed to remove worktree %s: %v\n", entry.Path, err)
 			skipped++
