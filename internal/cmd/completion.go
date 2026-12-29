@@ -130,11 +130,7 @@ func getConfigKeyCompletions(_ *cobra.Command, args []string, toComplete string)
 }
 
 // getRemoveCompletions returns only removable (non-main) worktree names for removal
-func getRemoveCompletions(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) > 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
+func getRemoveCompletions(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	g, err := git.NewFromCwd()
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp

@@ -22,13 +22,15 @@ var (
 
 // removeCmd represents the remove command.
 var removeCmd = &cobra.Command{
-	Use:     "remove [pattern]",
+	Use:     "remove [patterns...]",
 	Aliases: []string{"rm"},
-	Short:   "Delete worktree",
-	Long: `Delete a worktree from the repository.
+	Short:   "Delete worktrees",
+	Long: `Delete worktrees from the repository.
 
-If no pattern is provided, shows a fuzzy finder to select the worktree.
-The pattern can match against branch name or path.
+If no pattern is provided, shows a fuzzy finder to select worktrees.
+Each non-empty pattern can match against branch name or path. All patterns must match
+a removable worktree before removal starts; ambiguous patterns use the fuzzy
+finder to select targets. Worktrees matched more than once are removed only once.
 
 By default, only the worktree directory is removed and the branch is preserved.
 Use -b flag to also delete the branch after removing the worktree.
@@ -44,6 +46,9 @@ Use -g flag to always show all worktrees from the base directory.`,
 
   # Delete by pattern matching
   gwq remove feature/old
+
+  # Delete multiple worktrees
+  gwq remove feature/old bugfix/done
 
   # Force delete even if dirty
   gwq remove -f feature/broken
@@ -62,7 +67,7 @@ Use -g flag to always show all worktrees from the base directory.`,
 	RunE: runRemove,
 	ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if removeGlobal {
-			return getGlobalWorktreeCompletions(cmd, args, toComplete)
+			return getGlobalWorktreeCompletions(cmd, nil, toComplete)
 		}
 		return getRemoveCompletions(cmd, args, toComplete)
 	},
@@ -112,34 +117,21 @@ func removeLocalWorktree(ctx *CommandContext, args []string) error {
 		return fmt.Errorf("no removable worktrees found")
 	}
 
-	var toRemove []models.Worktree
-
-	if len(args) > 0 {
-		// Get all matching worktrees
-		matches, err := ctx.WorktreeManager.GetMatchingWorktrees(args[0])
+	toRemove, err := resolveRemovePatterns(args, nonMainWorktrees, func(pattern string) ([]models.Worktree, error) {
+		matches, err := ctx.WorktreeManager.GetMatchingWorktrees(pattern)
 		if err != nil {
-			return err
+			return nil, err
 		}
-
-		nonMainMatches := filterNonMainWorktrees(matches)
-		if len(nonMainMatches) == 0 {
-			return fmt.Errorf("no worktree found matching pattern: %s", args[0])
-		} else if len(nonMainMatches) == 1 {
-			toRemove = nonMainMatches
-		} else {
-			// Multiple matches - use fuzzy finder
-			selected, err := ctx.GetFinder().SelectMultipleWorktrees(nonMainMatches)
-			if err != nil {
-				return fmt.Errorf("worktree selection cancelled")
-			}
-			toRemove = selected
+		matches = filterNonMainWorktrees(matches)
+		if len(matches) == 0 {
+			return nil, fmt.Errorf("no worktree found matching pattern: %s", pattern)
 		}
-	} else {
-		selected, err := ctx.GetFinder().SelectMultipleWorktrees(nonMainWorktrees)
-		if err != nil {
-			return fmt.Errorf("worktree selection cancelled")
-		}
-		toRemove = selected
+		return matches, nil
+	}, func(matches []models.Worktree) ([]models.Worktree, error) {
+		return ctx.GetFinder().SelectMultipleWorktrees(matches)
+	})
+	if err != nil {
+		return err
 	}
 
 	repo, err := ctx.Git.MainRepository()
@@ -191,33 +183,32 @@ func removeGlobalWorktree(ctx *CommandContext, args []string) error {
 		return fmt.Errorf("no removable worktrees found")
 	}
 
-	candidates := nonMainEntries
-	if len(args) > 0 {
-		candidates = discovery.FilterGlobalWorktrees(nonMainEntries, args[0])
-		if len(candidates) == 0 {
-			return fmt.Errorf("no worktree matches pattern: %s", args[0])
+	toRemove, err := resolveRemovePatterns(args, nonMainEntries, func(pattern string) ([]*discovery.GlobalWorktreeEntry, error) {
+		matches := discovery.FilterGlobalWorktrees(nonMainEntries, pattern)
+		if len(matches) == 0 {
+			return nil, fmt.Errorf("no worktree matches pattern: %s", pattern)
 		}
-	}
-
-	toRemove := candidates
-	if len(args) == 0 || len(candidates) > 1 {
+		return matches, nil
+	}, func(candidates []*discovery.GlobalWorktreeEntry) ([]*discovery.GlobalWorktreeEntry, error) {
 		worktrees := discovery.ConvertToWorktreeModels(candidates, true)
 		selected, err := ctx.GetGlobalFinder().SelectMultipleWorktrees(worktrees)
 		if err != nil {
-			return fmt.Errorf("worktree selection cancelled")
+			return nil, err
 		}
-
 		selectedPaths := make(map[string]bool)
 		for _, wt := range selected {
 			selectedPaths[wt.Path] = true
 		}
-
-		toRemove = nil
+		var chosen []*discovery.GlobalWorktreeEntry
 		for _, entry := range candidates {
 			if selectedPaths[entry.Path] {
-				toRemove = append(toRemove, entry)
+				chosen = append(chosen, entry)
 			}
 		}
+		return chosen, nil
+	})
+	if err != nil {
+		return err
 	}
 
 	targets := make([]removeTarget, 0, len(toRemove))
@@ -234,6 +225,42 @@ func removeGlobalWorktree(ctx *CommandContext, args []string) error {
 		})
 	}
 	return removeTargets(ctx, targets)
+}
+
+// resolveRemovePatterns resolves each pattern independently before any worktree
+// is removed. A single match is selected directly; ambiguous patterns retain
+// the existing interactive selection. A missing match or cancelled selection
+// aborts the entire command.
+func resolveRemovePatterns[T any](args []string, all []T, match func(string) ([]T, error), choose func([]T) ([]T, error)) ([]T, error) {
+	selectMatches := func(matches []T) ([]T, error) {
+		selected, err := choose(matches)
+		if err != nil || len(selected) == 0 {
+			return nil, fmt.Errorf("worktree selection cancelled")
+		}
+		return selected, nil
+	}
+	if len(args) == 0 {
+		return selectMatches(all)
+	}
+
+	var selected []T
+	for _, pattern := range args {
+		if pattern == "" {
+			return nil, fmt.Errorf("worktree pattern must not be empty")
+		}
+		matches, err := match(pattern)
+		if err != nil {
+			return nil, err
+		}
+		if len(matches) > 1 {
+			matches, err = selectMatches(matches)
+			if err != nil {
+				return nil, err
+			}
+		}
+		selected = append(selected, matches...)
+	}
+	return selected, nil
 }
 
 // removeTarget is a worktree selected for removal.
@@ -255,6 +282,15 @@ func (t removeTarget) branchToDelete() string {
 
 // removeTargets removes every target and returns the failures joined.
 func removeTargets(ctx *CommandContext, targets []removeTarget) error {
+	// A worktree may have matched several patterns. Remove it (and optionally
+	// its branch) only once, including when previewing the deletion.
+	seen := make(map[string]bool, len(targets))
+	targets = slices.DeleteFunc(targets, func(t removeTarget) bool {
+		duplicate := seen[t.path]
+		seen[t.path] = true
+		return duplicate
+	})
+
 	// A worktree that contains another one can only be removed after it.
 	slices.SortStableFunc(targets, func(a, b removeTarget) int {
 		return len(b.path) - len(a.path)
