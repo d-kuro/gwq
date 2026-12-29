@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -281,4 +283,186 @@ func executeRoot(t *testing.T, args ...string) error {
 		rootCmd.SetArgs(nil)
 	}()
 	return rootCmd.Execute()
+}
+
+func TestRemove_MultiplePatterns(t *testing.T) {
+	for _, global := range []bool{false, true} {
+		mode := "local"
+		if global {
+			mode = "global"
+		}
+		for _, tt := range []struct {
+			name        string
+			patterns    []string
+			flags       []string
+			dirty       bool
+			wantErr     bool
+			wantRemoved []string
+		}{
+			{name: "unique", patterns: []string{"feature/alpha", "bugfix/beta"}, wantRemoved: []string{"alpha", "beta"}},
+			{name: "overlap", patterns: []string{"feature/alpha", "alpha", "bugfix/beta", "bugfix/beta"}, wantRemoved: []string{"alpha", "beta"}},
+			{name: "unknown aborts", patterns: []string{"feature/alpha", "not-found"}, wantErr: true},
+			{name: "empty aborts", patterns: []string{"feature/alpha", ""}, wantErr: true},
+			{name: "protected working tree", patterns: []string{"feature/alpha", "main"}, wantErr: true},
+			{name: "dirty retained", patterns: []string{"feature/alpha", "bugfix/beta"}, dirty: true, wantErr: true, wantRemoved: []string{"alpha"}},
+			{name: "force", patterns: []string{"feature/alpha", "bugfix/beta"}, flags: []string{"-f"}, dirty: true, wantRemoved: []string{"alpha", "beta"}},
+			{name: "delete branches", patterns: []string{"feature/alpha", "bugfix/beta"}, flags: []string{"-b"}, wantRemoved: []string{"alpha", "beta"}},
+			{name: "dry run deduplicates", patterns: []string{"feature/alpha", "alpha", "bugfix/beta"}, flags: []string{"--dry-run", "-b"}},
+		} {
+			t.Run(mode+"/"+tt.name, func(t *testing.T) {
+				repo, freePath := setupRepo(t)
+				paths := map[string]string{}
+				branches := map[string]string{"alpha": "feature/alpha", "beta": "bugfix/beta", "keep": "feature/keep"}
+				for name, branch := range branches {
+					path := filepath.Join(filepath.Dir(freePath), name)
+					paths[name] = path
+					mustGit(t, repo, "worktree", "add", "-b", branch, path)
+					registerWorktree(t, path)
+				}
+				if tt.dirty {
+					if err := os.WriteFile(filepath.Join(paths["beta"], "unsaved"), []byte("keep me"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Chdir(repo)
+				if global {
+					t.Chdir(filepath.Dir(repo))
+				}
+				t.Cleanup(func() { removeForce, removeDryRun = false, false })
+				origStdout, outFile := os.Stdout, tempFile(t)
+				os.Stdout = outFile
+				t.Cleanup(func() { os.Stdout = origStdout })
+				args := append([]string{}, tt.flags...)
+				if global {
+					args = append(args, "-g")
+				}
+				args = append(args, tt.patterns...)
+				err := executeRemove(t, args...)
+				if (err != nil) != tt.wantErr {
+					t.Errorf("remove error = %v, wantErr %v", err, tt.wantErr)
+				}
+				for name, path := range paths {
+					wantRemoved := slices.Contains(tt.wantRemoved, name)
+					if _, err := os.Stat(path); os.IsNotExist(err) != wantRemoved {
+						t.Errorf("worktree %s stat error = %v, want removed %v", name, err, wantRemoved)
+					}
+					if _, registered := openRegistry(t).Get(path); registered == wantRemoved {
+						t.Errorf("worktree %s registered = %v, want removed %v", name, registered, wantRemoved)
+					}
+					_, err := git.New(repo).RunCommand("show-ref", "--verify", "refs/heads/"+branches[name])
+					wantBranch := !wantRemoved || !slices.Contains(tt.flags, "-b")
+					if (err == nil) != wantBranch {
+						t.Errorf("branch %s exists = %v, want %v", branches[name], err == nil, wantBranch)
+					}
+				}
+				if slices.Contains(tt.flags, "--dry-run") {
+					out := readFile(t, outFile)
+					for _, name := range []string{"alpha", "beta"} {
+						if strings.Count(out, paths[name]) != 1 || strings.Count(out, "Would delete branch: "+branches[name]) != 1 {
+							t.Errorf("dry-run output does not list %s and its branch exactly once: %q", name, out)
+						}
+					}
+					if strings.Contains(out, paths["keep"]) {
+						t.Errorf("dry-run wrongly selects unrelated worktree: %q", out)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestResolveRemovePatterns(t *testing.T) {
+	all := []string{"alpha", "beta", "beta-extra"}
+	match := func(pattern string) ([]string, error) {
+		var matches []string
+		for _, item := range all {
+			if strings.Contains(item, pattern) {
+				matches = append(matches, item)
+			}
+		}
+		if len(matches) == 0 {
+			return nil, fmt.Errorf("no match: %s", pattern)
+		}
+		return matches, nil
+	}
+	for _, tt := range []struct {
+		name       string
+		patterns   []string
+		want       []string
+		pick       []string
+		candidates []string
+		cancel     bool
+		wantErr    string
+	}{
+		{name: "exact patterns bypass finder", patterns: []string{"alpha", "beta-extra"}, want: []string{"alpha", "beta-extra"}},
+		{name: "ambiguous pattern uses finder", patterns: []string{"alpha", "beta"}, want: []string{"alpha", "beta-extra"}, pick: []string{"beta-extra"}, candidates: []string{"beta", "beta-extra"}},
+		{name: "no patterns retains finder", want: []string{"beta"}, pick: []string{"beta"}, candidates: all},
+		{name: "cancellation aborts selection", patterns: []string{"alpha", "beta"}, cancel: true, candidates: []string{"beta", "beta-extra"}, wantErr: "cancelled"},
+		{name: "missing later pattern aborts selection", patterns: []string{"alpha", "missing"}, wantErr: "missing"},
+		{name: "empty later pattern aborts selection", patterns: []string{"alpha", ""}, wantErr: "empty"},
+		{name: "empty finder result aborts selection", patterns: []string{"alpha", "beta"}, candidates: []string{"beta", "beta-extra"}, wantErr: "cancelled"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			got, err := resolveRemovePatterns(tt.patterns, all, match, func(candidates []string) ([]string, error) {
+				calls++
+				if !slices.Equal(candidates, tt.candidates) {
+					t.Errorf("finder candidates = %v, want %v", candidates, tt.candidates)
+				}
+				if tt.cancel {
+					return nil, fmt.Errorf("user cancelled")
+				}
+				return tt.pick, nil
+			})
+			if (tt.wantErr == "" && err != nil) || (tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr))) {
+				t.Errorf("error = %v, want %q", err, tt.wantErr)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("selected = %v, want %v", got, tt.want)
+			}
+			wantCalls := 0
+			if tt.candidates != nil {
+				wantCalls = 1
+			}
+			if calls != wantCalls {
+				t.Errorf("finder called %d times, want %d", calls, wantCalls)
+			}
+		})
+	}
+}
+
+func TestRemove_MultiplePatternsNestedWorktreeFirst(t *testing.T) {
+	repo, outer, inner := setupNestedWorktrees(t)
+	t.Chdir(repo)
+	if err := executeRemove(t, "feature/outer", "feature/inner"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{inner, outer} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("worktree still exists: %s (stat error = %v)", path, err)
+		}
+	}
+}
+
+func TestRemove_CompletesAdditionalPatterns(t *testing.T) {
+	repo, worktreePath := setupRepo(t)
+	mustGit(t, repo, "worktree", "add", "-b", "feature", worktreePath)
+	if err := openRegistry(t).Register(&registry.WorktreeEntry{
+		Repository: "repo", Branch: "feature", Path: worktreePath,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	t.Cleanup(func() { removeGlobal = false })
+	for _, global := range []bool{false, true} {
+		removeGlobal = global
+		got, _ := removeCmd.ValidArgsFunction(removeCmd, []string{"some-other-worktree"}, "fea")
+		wantPrefix := "feature\t"
+		if global {
+			wantPrefix = "repo:feature\t"
+		}
+		if len(got) != 1 || !strings.HasPrefix(got[0], wantPrefix) {
+			t.Errorf("global=%v completion = %v, want one result with prefix %q", global, got, wantPrefix)
+		}
+	}
 }

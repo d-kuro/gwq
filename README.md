@@ -188,7 +188,7 @@ gwq exec -s feature -- npm install
 
 ### `gwq remove`
 
-Delete a worktree.
+Delete one or more worktrees. Each pattern is resolved before removal begins; empty or unmatched patterns abort the command, ambiguous patterns prompt for selection, and overlapping patterns remove each selected worktree only once.
 
 ```bash
 # Interactive selection
@@ -196,6 +196,9 @@ gwq remove
 
 # Delete by pattern
 gwq remove feature/old
+
+# Delete multiple worktrees
+gwq remove feature/old feature/done bugfix/stale
 
 # Also delete the branch
 gwq remove -b feature/completed
